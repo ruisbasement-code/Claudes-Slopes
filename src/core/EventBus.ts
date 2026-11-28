@@ -22,6 +22,8 @@ export interface GameEvents {
   'lift:exit': { liftId: string };
   'lodge:enter': { lodgeId: string };
   'lodge:exit': { lodgeId: string };
+  /** A meal was finished in a lodge (player may reset `impact`, warm up, etc.). */
+  'lodge:meal': { lodgeId: string; item: string };
 }
 
 type Handler<T> = (payload: T) => void;
