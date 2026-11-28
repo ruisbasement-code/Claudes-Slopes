@@ -48,7 +48,7 @@ function makeFir(detail: boolean): THREE.BufferGeometry {
       // Snow sits on the upper part of each tier and on outward/upward faces.
       const local = (yy - (y - h / 2)) / h;
       const snow = THREE.MathUtils.smoothstep(local, 0.45, 0.9) * 0.6 + (ny > 0.55 ? 0.35 : 0);
-      const g0: [number, number, number] = [0.07, 0.16 + 0.04 * Math.sin(x * 40 + z * 30), 0.1];
+      const g0: [number, number, number] = [0.05, 0.11 + 0.03 * Math.sin(x * 40 + z * 30), 0.06];
       return [g0[0] + (0.9 - g0[0]) * snow, g0[1] + (0.93 - g0[1]) * snow, g0[2] + (0.97 - g0[2]) * snow];
     }));
   }

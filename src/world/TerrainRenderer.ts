@@ -6,8 +6,8 @@ import { createTerrainMaterial, type TerrainUniforms } from './TerrainMaterial';
 import type { World } from './World';
 
 const CHUNK = 256;          // metres per chunk side
-const MAX_SEG = 64;         // segments at LOD 0 (4 m spacing)
-const LODS = 5;             // 64, 32, 16, 8, 4 segments
+const MAX_SEG = 128;        // segments at LOD 0 (2 m spacing: matches Terrain.heightAt within ~2 cm)
+const LODS = 6;             // 128, 64, 32, 16, 8, 4 segments
 
 interface Chunk {
   cx: number; cz: number;
@@ -95,20 +95,25 @@ export class TerrainRenderer {
   }
 
   /** Distance-based LOD with a quality bias. */
-  private lodFor(c: Chunk, cam: THREE.Vector3): number {
+  private lodFor(c: Chunk, cam: THREE.Vector3, rider?: THREE.Vector3): number {
     const cxm = c.x0 + CHUNK / 2, czm = c.z0 + CHUNK / 2;
-    const dx = Math.max(Math.abs(cam.x - cxm) - CHUNK / 2, 0);
-    const dz = Math.max(Math.abs(cam.z - czm) - CHUNK / 2, 0);
-    const dy = Math.max(0, cam.y - c.maxY) * 0.5;
-    const d = Math.hypot(dx, dz, dy);
+    const dist = (p: THREE.Vector3) => {
+      const dx = Math.max(Math.abs(p.x - cxm) - CHUNK / 2, 0);
+      const dz = Math.max(Math.abs(p.z - czm) - CHUNK / 2, 0);
+      const dy = Math.max(0, p.y - c.maxY) * 0.5;
+      return Math.hypot(dx, dz, dy);
+    };
+    const d = rider ? Math.min(dist(cam), dist(rider)) : dist(cam);
     const q = settings.graphics.quality;
     const k = q === 'ultra' ? 1.6 : q === 'high' ? 1.0 : q === 'medium' ? 0.65 : 0.4;
-    const r = 260 * k;
-    if (d < r) return 0;
-    if (d < r * 2.4) return 1;
-    if (d < r * 5.5) return 2;
-    if (d < r * 12) return 3;
-    return 4;
+    // LOD 0 always covers the area around the rider so the mesh matches physics.
+    if (d < 140) return 0;
+    const r = 300 * k;
+    if (d < r) return 1;
+    if (d < r * 2.4) return 2;
+    if (d < r * 5.5) return 3;
+    if (d < r * 12) return 4;
+    return 5;
   }
 
   private buildChunk(c: Chunk, lod: number) {
@@ -171,7 +176,7 @@ export class TerrainRenderer {
       c.mesh.receiveShadow = true;
       this.group.add(c.mesh);
     }
-    c.mesh.castShadow = lod <= 1;
+    c.mesh.castShadow = false; // self-shadowing caused acne; mountains are lit by the sun term instead
     c.lod = lod;
     c.minY = minY; c.maxY = maxY;
   }
@@ -211,11 +216,12 @@ export class TerrainRenderer {
     this.uniforms.uTime.value += dt;
     this.uniforms.uSunDir.value.copy(this.world.sunDirection);
     this.uniforms.uDetail.value = settings.graphics.quality === 'low' ? 0 : 1;
-    const cam = state.mode === 'playing' || state.mode === 'lift' ? this.engine.camera.position : this.engine.camera.position;
+    const cam = this.engine.camera.position;
+    const rider = state.mode === 'menu' || state.mode === 'loading' ? undefined : state.player.position;
     // Pick the chunks that most need a rebuild (largest LOD error near the camera first).
     const todo: Chunk[] = [];
     for (const c of this.chunks) {
-      c.want = this.lodFor(c, cam);
+      c.want = this.lodFor(c, cam, rider);
       if (c.want !== c.lod) todo.push(c);
     }
     if (!todo.length) return;

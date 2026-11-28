@@ -43,7 +43,7 @@ export class Environment {
     this.sky.scale.setScalar(80000);
     world.groups.persistent.add(this.sky);
     this.sun.castShadow = true;
-    this.sun.shadow.bias = -0.0003;
+    this.sun.shadow.bias = -0.0005;
     this.sun.shadow.normalBias = 0.5;
     world.groups.persistent.add(this.sun, this.sun.target, this.hemi);
     scene.fog = this.fog;
@@ -109,7 +109,7 @@ export class Environment {
     }
     const c = this.sun.shadow.camera;
     const ext = q === 'ultra' ? 160 : 110;
-    c.left = -ext; c.right = ext; c.top = ext; c.bottom = -ext; c.near = 1; c.far = 6000;
+    c.left = -ext; c.right = ext; c.top = ext; c.bottom = -ext; c.near = 100; c.far = 5000;
     c.updateProjectionMatrix();
     this.engine.renderer.shadowMap.enabled = settings.graphics.shadows;
   }

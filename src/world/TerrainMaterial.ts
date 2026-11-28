@@ -16,7 +16,7 @@ export interface TerrainUniforms {
 }
 
 const NOISE = /* glsl */ `
-float tHash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
+float tHash(vec2 p){ p = mod(p, 512.0); p = fract(p*vec2(0.1031,0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float tNoise(vec2 p){
   vec2 i = floor(p), f = fract(p);
   vec2 u = f*f*(3.0-2.0*f);
@@ -77,7 +77,10 @@ float tRock; float tIce; float tSparkle;`)
   // Wind-scoured blue ice on steep high faces.
   tIce = smoothstep(0.18, 0.3, slope) * smoothstep(uSnowLine + 1200.0, uSnowLine + 2200.0, vWPos.y) * (1.0 - tRock) * smoothstep(0.35, 0.7, mid);
 
-  vec3 snow = mix(vec3(0.92, 0.95, 1.0), vec3(0.98, 0.98, 0.99), mid);
+  vec3 snow = mix(vec3(0.86, 0.9, 0.96), vec3(0.97, 0.975, 0.985), mid);
+  // Wind-packed patches and sastrugi streaks at mid range.
+  float wind = tFbm(vec2(wp.x * 0.02 + wp.y * 0.006, wp.y * 0.05));
+  snow *= 0.93 + 0.07 * smoothstep(0.3, 0.7, wind);
   // Slight blue in shadowed hollows and a cool tint on old snow.
   snow *= mix(vec3(0.86, 0.9, 1.0), vec3(1.0), smoothstep(0.2, 0.8, big));
   // Groomed corduroy lines along the fall line.
@@ -108,7 +111,9 @@ roughnessFactor = mix(roughnessFactor, 0.55, vGroom * 0.5);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
   // Procedural micro normal (wind ripples on snow, rough rock).
-  vec2 wp = vWPos.xz;
+  // On steep faces project along the slope so the pattern doesn't streak.
+  vec3 wn = normalize(vWNormal);
+  vec2 wp = mix(vWPos.xz, vec2(dot(vWPos.xz, normalize(vec2(-wn.z, wn.x) + 1e-4)), vWPos.y), smoothstep(0.3, 0.6, 1.0 - wn.y));
   float camDist = length(vWPos - cameraPosition);
   float fade = (1.0 - smoothstep(60.0, 400.0, camDist)) * uDetail;
   float e = 0.35;
@@ -116,7 +121,7 @@ roughnessFactor = mix(roughnessFactor, 0.55, vGroom * 0.5);`)
   float h0 = tFbm(wp * s);
   float hx = tFbm((wp + vec2(e, 0.0)) * s);
   float hz = tFbm((wp + vec2(0.0, e)) * s);
-  vec3 dn = vec3(h0 - hx, 0.0, h0 - hz) * mix(0.35, 1.4, tRock) * fade;
+  vec3 dn = vec3(h0 - hx, 0.0, h0 - hz) * mix(0.2, 1.4, tRock) * fade;
   vec3 dnView = (viewMatrix * vec4(dn, 0.0)).xyz;
   normal = normalize(normal + dnView);
 }`)
@@ -125,9 +130,12 @@ roughnessFactor = mix(roughnessFactor, 0.55, vGroom * 0.5);`)
   // Sun glints: sparse bright sparkles that shimmer as the view moves.
   float camDist = length(vWPos - cameraPosition);
   vec3 V = normalize(cameraPosition - vWPos);
-  vec2 cell = floor(vWPos.xz * 6.0);
+  vec2 sp = vWPos.xz * 14.0;
+  vec2 cell = floor(sp);
   float r = tHash(cell + floor(dot(V, vec3(13.1, 7.7, 5.3)) * 3.0));
-  float g = step(0.996, r) * tSparkle * (1.0 - smoothstep(4.0, 40.0, camDist));
+  vec2 off = vec2(tHash(cell + 7.1), tHash(cell + 3.7)) * 0.6 + 0.2;
+  float dot_ = smoothstep(0.12, 0.0, length(fract(sp) - off));
+  float g = step(0.985, r) * dot_ * tSparkle * (1.0 - smoothstep(2.0, 14.0, camDist));
   float sunFacing = clamp(dot(normalize(vWNormal), normalize(uSunDir)), 0.0, 1.0);
   totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * g * sunFacing * 2.5;
 }`);

@@ -55,7 +55,8 @@ export class Terrain implements TerrainQuery {
       // Soft rolls + small bumps. Smoothed out on groomed runs.
       const groom = this.groomFactor(x, z);
       const m = (1 - 0.8 * groom) * this.detail;
-      h += (fbm(x * 0.012, z * 0.012, 3, 7) * 2.2 + noise2(x * 0.09, z * 0.09, 3) * 0.35) * m;
+      // Smallest feature ~25 m so the 2 m LOD-0 mesh reproduces it within ~2 cm.
+      h += (fbm(x * 0.012, z * 0.012, 2, 7) * 2.2 + noise2(x * 0.04, z * 0.04, 3) * 0.4) * m;
     }
     return h;
   }
