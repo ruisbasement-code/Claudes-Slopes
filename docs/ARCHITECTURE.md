@@ -96,6 +96,12 @@ emits `lift:exit` / `lodge:exit`).
 - `LiftLine` builds terminals, towers (placed greedily along the real terrain profile), haul rope and instanced
   carriers; detachables slow to walking pace in the terminals. `LiftRider` handles E to board, Tab time-lapse
   (8x via `engine.timeScale`), hold Tab to skip, and unloading onto the snow past the ramp.
+- Lift art is cozy and pastel (`carrierGeometry.ts`): rounded cushions and cabins, matte painted steel, the lift's
+  colour (softened by `softAccent`) on every tower. Stations have a spinning bullwheel, a snow-capped canopy, a
+  liftie hut with a warm window, a rope maze at the bottom and a side unload ramp at the top.
+- Ride flow: the rider shuffles to the load line and faces up the line, the station rope runs at knee height so
+  the chair scoops them up at seat height (cabins roll in floor-level), and at the top they stand up and glide
+  down the side ramp along a curve, clear of the bullwheel. `anchor.velocity` on release is the glide speed.
 - `Lodge` builds the exterior on the mountain and a walkable interior (built under the terrain, entered with a
   fade). `LodgeVisit`: walk with WASD, E to order at the counter, carry the tray, E to sit and eat, Tab to hurry.
   Emits `lodge:meal` when a meal is finished.

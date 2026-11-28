@@ -26,7 +26,7 @@ const DEFAULT_MENU: MenuItem[] = [
   { name: 'Hot Chocolate', price: 5, eatTime: 5, dish: 'cocoa' },
 ];
 
-const PALETTE = [0xc8102e, 0x2a6fdb, 0x1e8f5a, 0xe0b000, 0x6a3fb5, 0x111111];
+const PALETTE = [0xe46a6a, 0x5b8fd9, 0x4fae8a, 0xf2b84b, 0x9a7fd1, 0x3d4a6b];
 
 /** Public read access for other modules (e.g. tree placement keeping lift lines clear). */
 export const resortAPI = {
