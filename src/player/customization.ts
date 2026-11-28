@@ -46,6 +46,11 @@ export type CustomizationField =
   | { id: keyof CharacterConfig; label: string; group: string; type: 'text'; maxLength: number };
 
 const GEAR_COLORS: Swatch[] = [
+  { value: '#e8796b', label: 'Cozy coral' },
+  { value: '#f4b183', label: 'Peach' },
+  { value: '#b8a4d9', label: 'Lavender' },
+  { value: '#7fa8e0', label: 'Periwinkle' },
+  { value: '#2f3b5c', label: 'Dusk navy' },
   { value: '#d7263d', label: 'Race red' },
   { value: '#f46036', label: 'Sunset orange' },
   { value: '#f2c14e', label: 'Mustard' },
@@ -61,6 +66,7 @@ const GEAR_COLORS: Swatch[] = [
 ];
 
 const PANTS_COLORS: Swatch[] = [
+  { value: '#2f3b5c', label: 'Dusk navy' },
   { value: '#1c1c1e', label: 'Black' },
   { value: '#3a3f47', label: 'Charcoal' },
   { value: '#5b6b4f', label: 'Olive' },
@@ -82,6 +88,7 @@ export const SKIN_TONES: Swatch[] = [
 ];
 
 const LENS_COLORS: Swatch[] = [
+  { value: '#ffc96b', label: 'Sunrise' },
   { value: '#ff8a00', label: 'Fire' },
   { value: '#2fa8ff', label: 'Ice blue' },
   { value: '#36d39a', label: 'Emerald' },
@@ -131,17 +138,17 @@ export const DEFAULT_CHARACTER: CharacterConfig = {
   skinTone: '#c68863',
   hairColor: '#3b2a20',
   jacketStyle: 'shell',
-  jacketColor: '#e2483d',
-  jacketAccent: '#23262e',
-  pantsColor: '#23262e',
-  gloveColor: '#23262e',
+  jacketColor: '#e8796b',
+  jacketAccent: '#2f3b5c',
+  pantsColor: '#2f3b5c',
+  gloveColor: '#2f3b5c',
   bootColor: '#f5f5f0',
   headwear: 'helmet',
   headwearColor: '#f2f2f2',
-  goggleLens: '#ff9f1c',
+  goggleLens: '#ffc96b',
   backpack: false,
-  skiColor: '#3a86ff',
-  boardColor: '#3a86ff',
+  skiColor: '#7fa8e0',
+  boardColor: '#7fa8e0',
   stance: 'regular',
 };
 

@@ -182,7 +182,9 @@ export class RiderPhysics {
 
     // --- jump impulse
     if (jump !== null) {
-      this.vel.addScaledVector(_n, 2.8 + 5.2 * jump).addScaledVector(UP, 0.6 + jump);
+      // a real ski/board ollie: ~0.25 m for a tap, ~0.75 m fully charged
+      // (rise height = v^2 / 2g, so 2.2..3.9 m/s of pop)
+      this.vel.addScaledVector(_n, 1.8 + 1.4 * jump).addScaledVector(UP, 0.35 + 0.35 * jump);
       this.pos.addScaledVector(_n, 0.04);
       this.grounded = false;
       this.airTime = 0;
@@ -264,7 +266,7 @@ export class RiderPhysics {
           this.vel.addScaledVector(_tmp, G * 0.6 * h);
         }
         this.vel.y = 0;
-        if (c.jump) { this.vel.y = 3.6; this.grounded = false; this.events.push({ type: 'takeoff', jumped: true }); }
+        if (c.jump) { this.vel.y = 3.1; this.grounded = false; this.events.push({ type: 'takeoff', jumped: true }); }
       } else {
         this.vel.y -= G * h;
         this.airTime += h;
