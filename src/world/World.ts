@@ -14,6 +14,8 @@ import { Props } from './Props';
 import { PostFX } from './PostFX';
 import { buildRunMarkers } from './RunMarkers';
 import { SnowSpray } from './SnowSpray';
+import { SkierTracks } from './SkierTracks';
+import { buildVillages } from './Village';
 
 /** Supplies runs/lifts/lodges for a location (world-space). Registered by other modules, e.g. src/resort. */
 export type LocationDataProvider = (loc: LocationDef) => Partial<Pick<LocationDef, 'runs' | 'lifts' | 'lodges'>> | null | undefined;
@@ -66,6 +68,7 @@ export class World implements WorldAPI {
   private terrainRenderer: TerrainRenderer;
   private props: Props;
   private spray: SnowSpray;
+  private skierTracks: SkierTracks;
   private providers: LocationDataProvider[] = [];
   private lastZone: string | null | undefined = undefined;
   private zoneTimer = 0;
@@ -76,6 +79,7 @@ export class World implements WorldAPI {
     this.terrainRenderer = new TerrainRenderer(engine, this);
     this.props = new Props(engine, this);
     this.spray = new SnowSpray(engine, this);
+    this.skierTracks = new SkierTracks(this);
     engine.pipeline = new PostFX(engine);
     engine.resize();
     engine.addSystem({ name: 'world', order: 200, update: (dt) => this.update(dt) });
@@ -165,6 +169,8 @@ export class World implements WorldAPI {
     await this.terrainRenderer.build((p) => prog(0.5 + p * 0.3));
     await this.props.build((p) => prog(0.8 + p * 0.19));
     this.groups.props.add(buildRunMarkers(this));
+    this.groups.props.add(buildVillages(this));
+    this.skierTracks.build();
     const sp = this.spawnPosition();
     this.warmup(sp.x, sp.z);
     this.lastZone = undefined;
@@ -203,5 +209,6 @@ export class World implements WorldAPI {
     this.terrainRenderer.update(dt);
     this.props.update(dt);
     this.spray.update(dt);
+    this.skierTracks.update(dt, this.engine.camera.position);
   }
 }

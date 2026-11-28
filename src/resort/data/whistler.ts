@@ -31,6 +31,13 @@ export const WHISTLER: ResortDef = {
   id: 'whistler',
   name: 'Whistler Blackcomb',
   lodges: [
+    // On Skier's Plaza in Whistler Village, next to the gondola base.
+    { id: 'village-lodge', name: 'Village Lodge', at: g(50.1148, -122.9560, 675), facing: -Math.PI * 0.25, style: 'alpine', menu: [
+      { name: 'Hot Chocolate', price: 5, eatTime: 5, dish: 'cocoa' },
+      { name: 'Classic Poutine', price: 15, eatTime: 8, dish: 'poutine' },
+      { name: 'Tomato Soup', price: 11, eatTime: 7, dish: 'soup' },
+      { name: 'Beef & Bean Chili', price: 14, eatTime: 8, dish: 'chili' },
+    ] },
     { id: 'roundhouse', name: 'Roundhouse Lodge', at: g(50.0678, -122.9478, 1850), facing: Math.PI * 0.85, style: 'alpine', menu: BASE_MENU },
     { id: 'rendezvous', name: 'Rendezvous Lodge', at: g(50.0862, -122.8925, 1860), facing: -Math.PI * 0.6, style: 'modern', menu: [
       { name: 'Wood-fired Pizza', price: 21, eatTime: 9, dish: 'pizza' },
