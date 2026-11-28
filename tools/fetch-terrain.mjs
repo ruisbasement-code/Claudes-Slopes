@@ -43,7 +43,7 @@ async function tile(z, x, y) {
 }
 
 // Fill DEM voids (sudden pits) and smooth tile seams / striping a little.
-function cleanup(d) {
+function cleanup(d, RES) {
   const R = RES, bad = new Uint8Array(R * R);
   const tmp = [];
   for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
@@ -73,15 +73,20 @@ function cleanup(d) {
     }
   }
   console.log(`  filled ${nbad} void cells`);
-  // 3x3 binomial blur
+  // 3x3 binomial blur, only around filled voids (keeps real ridges sharp elsewhere)
+  for (let g = 0; g < 4; g++) {
+    const m = bad.slice();
+    for (let j = 1; j < R - 1; j++) for (let i = 1; i < R - 1; i++) if (m[j * R + i]) { bad[j * R + i - 1] = bad[j * R + i + 1] = bad[(j - 1) * R + i] = bad[(j + 1) * R + i] = 1; }
+  }
   const src = d.slice();
   for (let j = 1; j < R - 1; j++) for (let i = 1; i < R - 1; i++) {
     const k = j * R + i;
+    if (!bad[k]) continue;
     d[k] = (4 * src[k] + 2 * (src[k - 1] + src[k + 1] + src[k - R] + src[k + R]) + src[k - R - 1] + src[k - R + 1] + src[k + R - 1] + src[k + R + 1]) / 16;
   }
 }
 
-async function bake(loc) {
+async function bake(loc, RES = 1025, suffix = '', doClean = true) {
   const cell = loc.size / (RES - 1);
   // Pick zoom with pixel size <= ~1.2x the grid cell (max z14).
   let z = 10;
@@ -124,17 +129,22 @@ async function bake(loc) {
       if (v < mn) mn = v; if (v > mx) mx = v;
     }
   }
-  cleanup(data);
+  if (doClean) cleanup(data, RES);
   mn = Infinity; mx = -Infinity;
   for (const v of data) { if (v < mn) mn = v; if (v > mx) mx = v; }
   const u16 = new Uint16Array(RES * RES);
   for (let i = 0; i < data.length; i++) u16[i] = Math.round(((data[i] - mn) / (mx - mn)) * 65535);
-  fs.writeFileSync(path.join(outDir, `${loc.id}.bin`), Buffer.from(u16.buffer));
+  fs.writeFileSync(path.join(outDir, `${loc.id}${suffix}.bin`), Buffer.from(u16.buffer));
   const metaPath = path.join(outDir, `${loc.id}.json`);
   const prev = fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, 'utf8')) : {};
-  fs.writeFileSync(metaPath, JSON.stringify({ ...prev, id: loc.id, res: RES, size: loc.size, minH: mn, maxH: mx, zoom: z }, null, 1));
+  const fields = suffix ? { far: { res: RES, size: loc.size, minH: mn, maxH: mx, zoom: z } } : { res: RES, size: loc.size, minH: mn, maxH: mx, zoom: z };
+  fs.writeFileSync(metaPath, JSON.stringify({ ...prev, id: loc.id, ...fields }, null, 1));
   console.log(`  ${mn.toFixed(0)}..${mx.toFixed(0)} m`);
 }
 
 const want = process.argv.slice(2);
-for (const loc of LOCS) if (!want.length || want.includes(loc.id)) await bake(loc);
+for (const loc of LOCS) if (!want.length || want.includes(loc.id)) {
+  await bake(loc);
+  // Surroundings for the horizon: 5x the area at ~100 m resolution.
+  await bake({ ...loc, size: loc.size * 5 }, 513, '.far', true);
+}

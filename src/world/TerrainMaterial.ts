@@ -13,6 +13,8 @@ export interface TerrainUniforms {
   uTime: { value: number };
   uSunDir: { value: THREE.Vector3 };
   uDetail: { value: number };
+  uNormalTex: { value: THREE.Texture | null };
+  uTerrainSize: { value: number };
 }
 
 const NOISE = /* glsl */ `
@@ -32,6 +34,8 @@ export function createTerrainMaterial(): { material: THREE.MeshStandardMaterial;
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uDetail: { value: 1 },
+    uNormalTex: { value: null },
+    uTerrainSize: { value: 10000 },
   };
   const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 });
   material.onBeforeCompile = (shader) => {
@@ -57,21 +61,31 @@ uniform float uTreeLine;
 uniform float uTime;
 uniform vec3 uSunDir;
 uniform float uDetail;
+uniform sampler2D uNormalTex;
+uniform float uTerrainSize;
 varying vec3 vWPos;
 varying vec3 vWNormal;
 varying float vGroom;
 varying float vForest;
 ${NOISE}
-float tRock; float tIce; float tSparkle;`)
+float tRock; float tIce; float tSparkle;
+// Full-resolution DEM normal (sharp ridges at any LOD), blended in with distance.
+vec3 terrainNormal(){
+  vec2 uv = (vWPos.xz + uTerrainSize * 0.5) / uTerrainSize;
+  vec3 tn = normalize(texture2D(uNormalTex, uv).xyz * 2.0 - 1.0);
+  float d = length(vWPos - cameraPosition);
+  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+  return normalize(mix(normalize(vWNormal), tn, smoothstep(120.0, 500.0, d) * inside));
+}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
-  vec3 n = normalize(vWNormal);
+  vec3 n = terrainNormal();
   float slope = 1.0 - n.y;                  // 0 flat .. 1 vertical
   vec2 wp = vWPos.xz;
   float big = tFbm(wp * 0.004);
   float mid = tFbm(wp * 0.05);
   // Rock shows on steep faces (snow can't stick past ~45 deg) and below the snow line.
-  float rockSlope = smoothstep(0.20 + big * 0.1, 0.30 + big * 0.1, slope + (mid - 0.5) * 0.12);
+  float rockSlope = smoothstep(0.14 + big * 0.08, 0.24 + big * 0.08, slope + (mid - 0.5) * 0.1);
   float belowSnow = 1.0 - smoothstep(uSnowLine - 150.0, uSnowLine + 150.0, vWPos.y + (big - 0.5) * 300.0);
   tRock = clamp(max(rockSlope, belowSnow * 0.85) * (1.0 - vGroom), 0.0, 1.0);
   // Wind-scoured blue ice on steep high faces.
@@ -92,10 +106,13 @@ float tRock; float tIce; float tSparkle;`)
   snow = mix(snow, snow * vec3(0.82, 0.84, 0.86), vForest * 0.6);
 
   vec3 rockA = vec3(0.16, 0.15, 0.145), rockB = vec3(0.36, 0.34, 0.32);
-  vec3 rock = mix(rockA, rockB, tFbm(wp * 0.11 + vWPos.y * 0.02));
-  rock *= 0.8 + 0.4 * tNoise(vec2(vWPos.y * 0.12 + tFbm(wp * 0.03) * 6.0, (wp.x + wp.y) * 0.01)); // broken strata
+  // Fade high-frequency detail with distance to avoid shimmering / blocky aliasing.
+  float dist = length(vWPos - cameraPosition);
+  float near = 1.0 - smoothstep(150.0, 700.0, dist);
+  vec3 rock = mix(rockA, rockB, mix(0.45, tFbm(wp * 0.11 + vWPos.y * 0.02), near) * 0.7 + tFbm(wp * 0.008) * 0.3);
+  rock *= 0.8 + 0.4 * mix(0.5, tNoise(vec2(vWPos.y * 0.12 + tFbm(wp * 0.03) * 6.0, (wp.x + wp.y) * 0.01)), near); // broken strata
   // Snow lingers on rock ledges.
-  float ledge = smoothstep(0.55, 0.75, tNoise(wp * 0.3)) * (1.0 - smoothstep(0.3, 0.6, slope));
+  float ledge = mix(smoothstep(0.4, 0.8, tFbm(wp * 0.02)) * 0.6, smoothstep(0.55, 0.75, tNoise(wp * 0.3)), near) * (1.0 - smoothstep(0.3, 0.6, slope));
   rock = mix(rock, snow, ledge * 0.7);
 
   vec3 ice = vec3(0.62, 0.78, 0.92);
@@ -109,6 +126,7 @@ roughnessFactor = mix(0.72, 0.95, tRock);
 roughnessFactor = mix(roughnessFactor, 0.25, tIce);
 roughnessFactor = mix(roughnessFactor, 0.55, vGroom * 0.5);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+normal = normalize((viewMatrix * vec4(terrainNormal(), 0.0)).xyz);
 {
   // Procedural micro normal (wind ripples on snow, rough rock).
   // On steep faces project along the slope so the pattern doesn't streak.
@@ -140,6 +158,6 @@ roughnessFactor = mix(roughnessFactor, 0.55, vGroom * 0.5);`)
   totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * g * sunFacing * 2.5;
 }`);
   };
-  material.customProgramCacheKey = () => 'terrain-v1';
+  material.customProgramCacheKey = () => 'terrain-v2';
   return { material, uniforms };
 }
