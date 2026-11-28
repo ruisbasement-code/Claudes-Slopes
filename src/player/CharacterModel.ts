@@ -132,165 +132,198 @@ export class CharacterModel {
     }));
     this.disposables.push(skin, jacket, accent, pants, glove, boot, dark, head, lens);
 
+    // Cozy, toy-like proportions: a big round head, a puffy egg-shaped coat,
+    // chunky mitts and rounded boots. The skeleton (joint positions and limb
+    // lengths) is unchanged so IK, ragdoll and lift/lodge seats still line up.
+    const cheekM = this.track(mat('#f29a8e', 0.9));
+    const eyeM = this.track(new THREE.MeshBasicMaterial({ color: '#2b2433' }));
+    const sparkleM = this.track(new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+    const hairM = this.track(mat(c.hairColor, 0.9));
+
     // ---- pelvis + legs
     const pelvis = this.joint('pelvis', this.frame, 0, 0.92);
-    const hips = this.sphere(0.16, pants, 1.05 * wide, 0.75, 0.8);
-    hips.position.y = -0.02;
+    const hips = this.sphere(0.18, pants, 1.05 * wide, 0.8, 0.85);
+    hips.position.y = -0.03;
     pelvis.add(hips);
+    // long puffy coat skirt over the hips keeps the legs short and stubby-looking
+    const skirt = this.sphere(0.205 * wide, jacket, 1.08, 0.75, 0.9);
+    skirt.position.y = 0.02;
+    pelvis.add(skirt);
     for (const side of [-1, 1] as const) {
       const L = side < 0 ? 'l' : 'r';
       const hip = this.joint(`${L}Hip` as JointName, pelvis, side * 0.1 * wide, -0.04);
-      hip.add(this.capsule(0.078 * wide, THIGH - 0.06, pants));
+      hip.add(this.capsule(0.1 * wide, THIGH - 0.08, pants));
       const knee = this.joint(`${L}Knee` as JointName, hip, 0, -THIGH);
-      knee.add(this.capsule(0.066 * wide, SHIN - 0.12, pants));
+      knee.add(this.sphere(0.094 * wide, pants)); // soft knee, no gap when bent
+      knee.add(this.capsule(0.09 * wide, SHIN - 0.16, pants));
       const ankle = this.joint(`${L}Ankle` as JointName, knee, 0, -SHIN);
-      // boot: tall shell for skis, softer for board; sole sits ANKLE_H below the ankle
-      const shaft = this.capsule(0.07, 0.12, boot, false);
+      // puffy snow-pant cuff over a round, chunky boot
+      const cuffP = this.sphere(0.1, pants, 1, 0.7, 1);
+      cuffP.position.y = 0.05;
+      ankle.add(cuffP);
+      const shaft = this.capsule(0.08, 0.06, boot, false);
       shaft.position.y = -0.05;
       ankle.add(shaft);
-      const foot = this.box(0.1, 0.07, 0.3, boot);
-      foot.position.set(0, -ANKLE_H + 0.035, -0.06);
-      ankle.add(foot);
-      const sole = this.box(0.105, 0.02, 0.31, dark);
-      sole.position.set(0, -ANKLE_H + 0.01, -0.06);
+      const toe = this.sphere(0.075, boot, 0.85, 0.62, 1.7);
+      toe.position.set(0, -ANKLE_H + 0.045, -0.07);
+      ankle.add(toe);
+      const sole = this.box(0.12, 0.025, 0.3, dark);
+      sole.position.set(0, -ANKLE_H + 0.012, -0.06);
       ankle.add(sole);
     }
 
-    // ---- torso
+    // ---- torso: one soft puffy coat
     const spine = this.joint('spine', pelvis, 0, 0.06);
-    const belly = this.capsule(0.15 * wide, 0.12, jacket, false, 1.12, 0.82);
+    const belly = this.sphere(0.215 * wide, jacket, 1.05, 0.95, 0.88);
+    belly.position.y = 0.08;
     spine.add(belly);
     const chest = this.joint('chest', spine, 0, 0.2);
-    const torso = this.capsule(0.17 * wide, 0.14, jacket, false, 1.18, 0.78);
-    torso.position.y = 0.02;
+    const torso = this.sphere(0.215 * wide, jacket, 1.08, 0.95, 0.86);
+    torso.position.y = 0.08;
     chest.add(torso);
-    // collar
-    const collar = new THREE.Mesh(this.track(new THREE.CylinderGeometry(0.075, 0.09, 0.08, 16, 1, true)), accent);
-    collar.position.y = 0.3;
-    chest.add(collar);
     if (c.jacketStyle === 'shell') {
-      const zip = this.box(0.018, 0.4, 0.01, accent);
-      zip.position.set(0, 0.04, -0.14 * wide);
-      chest.add(zip);
-      for (const s of [-1, 1]) {
-        const yoke = this.box(0.1, 0.03, 0.2, accent);
-        yoke.position.set(s * 0.15 * wide, 0.27, 0);
-        yoke.rotation.z = s * -0.35;
-        chest.add(yoke);
+      // toggle buttons down the front
+      for (let i = 0; i < 3; i++) {
+        const btn = this.sphere(0.022, accent, 1, 1, 0.6);
+        btn.position.set(0, 0.16 - i * 0.12, -0.19 * wide);
+        chest.add(btn);
       }
     } else if (c.jacketStyle === 'puffer') {
-      for (let i = 0; i < 4; i++) {
-        const ring = new THREE.Mesh(this.track(new THREE.TorusGeometry(0.175 * wide, 0.018, 8, 24)), jacket);
+      for (let i = 0; i < 3; i++) {
+        const ring = new THREE.Mesh(this.track(new THREE.TorusGeometry(0.2 * wide, 0.028, 8, 28)), jacket);
         ring.rotation.x = Math.PI / 2;
-        ring.scale.set(1.15, 0.8, 1);
-        ring.position.y = -0.02 + i * 0.09;
+        ring.scale.set(1.08, 0.86, 1);
+        ring.position.y = -0.02 + i * 0.11;
         chest.add(ring);
       }
     } else {
-      const pocket = this.box(0.2 * wide, 0.12, 0.03, accent);
-      pocket.position.set(0, -0.02, -0.13 * wide);
+      const pocket = this.sphere(0.11 * wide, accent, 1.3, 0.55, 0.3);
+      pocket.position.set(0, -0.04, -0.17 * wide);
       chest.add(pocket);
-      const hood = this.sphere(0.12, jacket, 1.1, 0.6, 0.8);
-      hood.position.set(0, 0.29, 0.1);
+      const hood = this.sphere(0.13, jacket, 1.15, 0.6, 0.85);
+      hood.position.set(0, 0.3, 0.12);
       chest.add(hood);
     }
-    // hem stripe
-    const hem = new THREE.Mesh(this.track(new THREE.TorusGeometry(0.155 * wide, 0.014, 8, 24)), accent);
+    // knitted hem
+    const hem = new THREE.Mesh(this.track(new THREE.TorusGeometry(0.19 * wide, 0.03, 8, 28)), accent);
     hem.rotation.x = Math.PI / 2;
-    hem.scale.set(1.12, 0.82, 1);
-    hem.position.y = -0.05;
-    spine.add(hem);
+    hem.scale.set(1.08, 0.88, 1);
+    hem.position.y = -0.11;
+    pelvis.add(hem);
     if (c.backpack) {
-      const pack = this.capsule(0.12, 0.18, accent, false, 1.2, 0.6);
-      pack.position.set(0, -0.02, 0.17 * wide);
+      const pack = this.capsule(0.13, 0.14, accent, false, 1.15, 0.65);
+      pack.position.set(0, -0.02, 0.2 * wide);
       chest.add(pack);
-      const lid = this.sphere(0.12, dark, 1.2, 0.4, 0.6);
-      lid.position.set(0, 0.28, 0.17 * wide);
+      const lid = this.sphere(0.13, dark, 1.15, 0.45, 0.65);
+      lid.position.set(0, 0.24, 0.2 * wide);
       chest.add(lid);
     }
 
-    // ---- arms
+    // ---- arms: puffy sleeves and big mittens
     for (const side of [-1, 1] as const) {
       const L = side < 0 ? 'l' : 'r';
       const sh = this.joint(`${L}Shoulder` as JointName, chest, side * 0.2 * wide, 0.24);
-      sh.add(this.sphere(0.075 * wide, jacket));
-      sh.add(this.capsule(0.065 * wide, UPPER_ARM - 0.06, jacket));
+      sh.add(this.sphere(0.085 * wide, jacket));
+      sh.add(this.capsule(0.076 * wide, UPPER_ARM - 0.08, jacket));
       const el = this.joint(`${L}Elbow` as JointName, sh, 0, -UPPER_ARM);
-      el.add(this.capsule(0.056 * wide, FOREARM - 0.08, jacket));
-      const cuff = new THREE.Mesh(this.track(new THREE.TorusGeometry(0.052, 0.014, 6, 14)), accent);
+      el.add(this.sphere(0.07 * wide, jacket));
+      el.add(this.capsule(0.068 * wide, FOREARM - 0.1, jacket));
+      const cuff = new THREE.Mesh(this.track(new THREE.TorusGeometry(0.06, 0.022, 8, 16)), accent);
       cuff.rotation.x = Math.PI / 2;
-      cuff.position.y = -FOREARM + 0.04;
+      cuff.position.y = -FOREARM + 0.03;
       el.add(cuff);
       const hand = this.joint(`${L}Hand` as JointName, el, 0, -FOREARM);
-      const mitt = this.sphere(0.055, glove, 0.8, 1.15, 1);
+      const mitt = this.sphere(0.068, glove, 0.9, 1.1, 1);
       mitt.position.y = -0.04;
       hand.add(mitt);
-      const thumb = this.capsule(0.02, 0.03, glove);
-      thumb.position.set(-side * 0.035, -0.02, -0.03);
-      thumb.rotation.x = 0.6;
+      const thumb = this.sphere(0.03, glove, 1, 1.3, 1);
+      thumb.position.set(-side * 0.05, -0.02, -0.03);
       hand.add(thumb);
     }
 
     // ---- neck + head
     const neck = this.joint('neck', chest, 0, 0.3);
-    const gaiter = this.capsule(0.06, 0.05, accent, false);
-    neck.add(gaiter);
+    // chunky scarf with a tail hanging down the back
+    const scarf = new THREE.Mesh(this.track(new THREE.TorusGeometry(0.085, 0.045, 10, 24)), accent);
+    scarf.rotation.x = Math.PI / 2;
+    scarf.position.y = 0.01;
+    neck.add(scarf);
+    const tail = this.capsule(0.035, 0.16, accent, true, 1.3, 0.55);
+    tail.position.set(0.05, -0.05, 0.1);
+    tail.rotation.set(0.35, 0, 0.15);
+    neck.add(tail);
     const headJ = this.joint('head', neck, 0, 0.1);
-    const face = this.sphere(0.105, skin, 0.92, 1.08, 1);
-    face.position.y = 0.09;
+    const HR = 0.2; // big round head
+    const face = this.sphere(HR, skin, 1, 0.96, 0.96);
+    face.position.y = 0.13;
     headJ.add(face);
-    const nose = this.sphere(0.022, skin, 0.8, 1, 1.2);
-    nose.position.set(0, 0.07, -0.1);
+    // simple dot eyes with a sparkle, rosy cheeks, button nose
+    const eyes: THREE.Object3D[] = [];
+    for (const sx of [-1, 1]) {
+      const eye = this.sphere(0.025, eyeM, 0.9, 1.15, 0.5);
+      eye.position.set(sx * 0.068, 0.125, -HR * 0.94);
+      const sp = this.sphere(0.006, sparkleM);
+      sp.position.set(sx * 0.068 + 0.008, 0.135, -HR * 0.94 - 0.009);
+      const ck = this.sphere(0.026, cheekM, 1.3, 0.8, 0.4);
+      ck.position.set(sx * 0.11, 0.08, -HR * 0.84);
+      headJ.add(eye, sp, ck);
+      eyes.push(eye, sp, ck);
+    }
+    const nose = this.sphere(0.018, skin, 1, 0.9, 1);
+    nose.position.set(0, 0.1, -HR * 0.98);
     headJ.add(nose);
-    const ears = [-1, 1].map((s) => { const e = this.sphere(0.025, skin, 0.5, 1, 0.8); e.position.set(s * 0.095, 0.08, 0.005); headJ.add(e); return e; });
-    this.headMeshes.push(face, nose, ...ears);
+    const ears = [-1, 1].map((sx) => { const e = this.sphere(0.03, skin, 0.5, 1, 0.8); e.position.set(sx * HR * 0.97, 0.12, 0.01); headJ.add(e); return e; });
+    this.headMeshes.push(face, nose, ...ears, ...eyes);
+    // hair fringe peeking out under the hat
+    const fringe = this.sphere(HR * 1.02, hairM, 1, 0.55, 1, Math.PI * 2, Math.PI * 0.45);
+    fringe.position.set(0, 0.17, 0.01);
+    headJ.add(fringe);
+    this.headMeshes.push(fringe);
+    const capY = 0.175; // hat rim sits just above the eyes
     if (c.headwear === 'helmet') {
-      const shell = this.sphere(0.135, head, 0.95, 1, 1.08, Math.PI * 2, Math.PI * 0.55);
-      shell.position.y = 0.1;
+      const shell = this.sphere(HR * 1.1, head, 1, 0.92, 1.04, Math.PI * 2, Math.PI * 0.5);
+      shell.position.y = capY;
       headJ.add(shell);
-      const vent = this.box(0.03, 0.02, 0.16, dark);
-      vent.position.set(0, 0.23, 0.01);
-      headJ.add(vent);
-      this.headMeshes.push(shell, vent);
+      const brim = new THREE.Mesh(this.track(new THREE.TorusGeometry(HR * 1.09, 0.016, 6, 30)), accent);
+      brim.rotation.x = Math.PI / 2;
+      brim.position.y = capY;
+      headJ.add(brim);
+      this.headMeshes.push(shell, brim);
     } else if (c.headwear === 'beanie') {
-      const cap = this.sphere(0.118, head, 0.95, 1.05, 1.02, Math.PI * 2, Math.PI * 0.52);
-      cap.position.y = 0.1;
+      const cap = this.sphere(HR * 1.06, head, 1, 1.15, 1, Math.PI * 2, Math.PI * 0.5);
+      cap.position.y = capY;
       headJ.add(cap);
-      const cuff = new THREE.Mesh(this.track(new THREE.TorusGeometry(0.108, 0.022, 8, 24)), head);
-      cuff.rotation.x = Math.PI / 2;
-      cuff.position.y = 0.1;
-      headJ.add(cuff);
-      const pom = this.sphere(0.04, accent);
-      pom.position.y = 0.235;
+      const cuffB = new THREE.Mesh(this.track(new THREE.TorusGeometry(HR * 1.04, 0.035, 10, 30)), head);
+      cuffB.rotation.x = Math.PI / 2;
+      cuffB.position.y = capY + 0.01;
+      headJ.add(cuffB);
+      const pom = this.sphere(0.07, accent);
+      pom.position.y = capY + HR * 1.2 + 0.04;
       headJ.add(pom);
-      this.headMeshes.push(cap, cuff, pom);
+      this.headMeshes.push(cap, cuffB, pom);
     } else {
-      const hairM = this.track(mat(c.hairColor, 0.9));
-      const hair = this.sphere(0.112, hairM, 0.95, 1, 1.05, Math.PI * 2, Math.PI * 0.5);
-      hair.position.y = 0.1;
+      const hair = this.sphere(HR * 1.05, hairM, 1, 1.02, 1.05, Math.PI * 2, Math.PI * 0.5);
+      hair.position.y = capY - 0.02;
       headJ.add(hair);
       this.headMeshes.push(hair);
     }
-    // hair peeking out at the back of the neck
-    const hairBack = this.sphere(0.085, this.track(mat(c.hairColor, 0.9)), 1.05, 0.7, 0.6);
-    hairBack.position.set(0, 0.04, 0.06);
-    headJ.add(hairBack);
-    this.headMeshes.push(hairBack);
-    // goggles: curved band with a reflective lens
-    const band = new THREE.Mesh(this.track(new THREE.CylinderGeometry(0.118, 0.118, 0.06, 24, 1, true, Math.PI * 0.62, Math.PI * 0.76)), dark);
-    band.position.y = 0.11;
-    band.scale.set(0.95, 1, 1.02);
-    headJ.add(band);
-    const lensMesh = new THREE.Mesh(this.track(new THREE.CylinderGeometry(0.121, 0.121, 0.05, 24, 1, true, Math.PI * 0.72, Math.PI * 0.56)), lens);
-    lensMesh.position.y = 0.11;
-    lensMesh.scale.set(0.95, 1, 1.02);
-    headJ.add(lensMesh);
-    const strap = new THREE.Mesh(this.track(new THREE.TorusGeometry(0.122, 0.012, 6, 28)), dark);
+    // goggles pushed up on the hat/forehead, cosy and out of the way
+    const gY = capY + 0.06;
+    const gR = HR * 1.12;
+    const strap = new THREE.Mesh(this.track(new THREE.TorusGeometry(gR, 0.014, 6, 30)), dark);
     strap.rotation.x = Math.PI / 2;
-    strap.position.y = 0.11;
-    strap.scale.set(0.95, 1.02, 1);
+    strap.position.set(0, gY, 0);
     headJ.add(strap);
-    this.headMeshes.push(band, lensMesh, strap);
+    const lensMesh = this.sphere(0.055, lens, 1.6, 0.72, 0.5);
+    lensMesh.position.set(0, gY, -gR * 0.93);
+    lensMesh.rotation.x = -0.3;
+    headJ.add(lensMesh);
+    const frameG = new THREE.Mesh(this.track(new THREE.TorusGeometry(0.06, 0.013, 6, 20)), dark);
+    frameG.scale.set(1.45, 0.68, 1);
+    frameG.position.copy(lensMesh.position);
+    frameG.rotation.x = -0.3;
+    headJ.add(frameG);
+    this.headMeshes.push(strap, lensMesh, frameG);
 
     // ---- equipment
     this.buildSkis(c);
