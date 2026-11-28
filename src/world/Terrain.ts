@@ -23,6 +23,12 @@ export class Terrain implements TerrainQuery {
   private snowLine: number;
   detail = 1;
   private pads: Array<TerrainPad & { y: number; ux: number; uz: number; r2: number }> = [];
+  /** Areas kept free of bumps/moguls/drops (village streets, lodges, lift ends, spawns). */
+  private quiet = new Map<number, Array<{ ax: number; az: number; bx: number; bz: number; r: number }>>();
+  private quietCell = 64;
+  /** Per-node cache of the feature layer (lattice index -> metres). */
+  private featCache = new Map<number, number>();
+  private treeLine: number;
 
   constructor(size: number, res: number, data: Float32Array, loc: LocationDef) {
     this.size = size;
@@ -35,6 +41,7 @@ export class Terrain implements TerrainQuery {
     this.minHeight = mn;
     this.maxHeight = mx;
     this.snowLine = loc.snowLine;
+    this.treeLine = loc.treeLine;
     this.setRuns(loc.runs);
   }
 
@@ -73,7 +80,19 @@ export class Terrain implements TerrainQuery {
   }
 
   heightAt(x: number, z: number): number {
-    let h = this.rawHeightAt(x, z);
+    return this.padded(x, z, this.rawHeightAt(x, z) + this.featuresAt(x, z));
+  }
+
+  /**
+   * Height without the small terrain features (moguls, bumps, drops). Used for
+   * the coarse far-away LODs, where those features would alias, and for cheap
+   * fall-line queries.
+   */
+  smoothHeightAt(x: number, z: number): number {
+    return this.padded(x, z, this.rawHeightAt(x, z));
+  }
+
+  private padded(x: number, z: number, h: number): number {
     for (let k = 0; k < this.pads.length; k++) {
       const p = this.pads[k];
       const dx = x - p.x, dz = z - p.z;
@@ -101,6 +120,130 @@ export class Terrain implements TerrainQuery {
       }
     }
     return h;
+  }
+
+  // ---- small terrain features ----------------------------------------------
+  //
+  // Mogul fields, rollers, small bumps, wind lips and little drops. Evaluated on
+  // the same 2 m lattice as the LOD-0 terrain mesh and bilinearly interpolated,
+  // so what you see is exactly what the skis ride on. Groomed runs keep only
+  // gentle rollers; moguls grow on ungroomed runs, run edges and off-piste.
+
+  /** Keep features out of these capsules (segment a-b, radius r). */
+  addQuietZone(ax: number, az: number, bx: number, bz: number, r: number) {
+    const c = this.quietCell, z = { ax, az, bx, bz, r };
+    const x0 = Math.floor((Math.min(ax, bx) - r) / c), x1 = Math.floor((Math.max(ax, bx) + r) / c);
+    const z0 = Math.floor((Math.min(az, bz) - r) / c), z1 = Math.floor((Math.max(az, bz) + r) / c);
+    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
+      const k = key(i, j);
+      let a = this.quiet.get(k);
+      if (!a) this.quiet.set(k, (a = []));
+      a.push(z);
+    }
+    this.featCache.clear();
+  }
+
+  /** 1 inside a quiet zone, fading to 0 over 15 m outside it. */
+  private quietness(x: number, z: number): number {
+    const a = this.quiet.get(key(Math.floor(x / this.quietCell), Math.floor(z / this.quietCell)));
+    if (!a) return 0;
+    let q = 0;
+    for (const o of a) {
+      const d = segDist(x, z, o.ax, o.az, o.bx, o.bz) - o.r;
+      if (d < 15) q = Math.max(q, d <= 0 ? 1 : 1 - d / 15);
+    }
+    return q;
+  }
+
+  private featuresAt(x: number, z: number): number {
+    if (this.detail <= 0) return 0;
+    const L = FEATURE_STEP;
+    const gx = (x + this.half) / L, gz = (z + this.half) / L;
+    const ix = Math.floor(gx), iz = Math.floor(gz), fx = gx - ix, fz = gz - iz;
+    const a = this.featureNode(ix, iz);
+    if (fx < 1e-6 && fz < 1e-6) return a; // mesh vertices sit exactly on nodes
+    const b = this.featureNode(ix + 1, iz), c = this.featureNode(ix, iz + 1), d = this.featureNode(ix + 1, iz + 1);
+    return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
+  }
+
+  private featureNode(ix: number, iz: number): number {
+    const k = ix * 65536 + iz;
+    const hit = this.featCache.get(k);
+    if (hit !== undefined) return hit;
+    if (this.featCache.size > 400000) this.featCache.clear();
+    const v = this.computeFeature(ix * FEATURE_STEP - this.half, iz * FEATURE_STEP - this.half);
+    this.featCache.set(k, v);
+    return v;
+  }
+
+  private computeFeature(x: number, z: number): number {
+    const quiet = this.quietness(x, z);
+    if (quiet >= 1) return 0;
+    const ri = this.runInfo(x, z);
+    const d = ri ? ri.d : 9;
+    const groomed = !!ri && ri.run.groomed !== false;
+    // g: 1 on groomed corduroy, 0 at/after the edge. off: 0 on any run, 1 well clear of it.
+    const g = groomed ? 1 - THREE.MathUtils.smoothstep(d, 0.6, 1) : 0;
+    const off = THREE.MathUtils.smoothstep(d, 1.0, 1.5);
+    const s = this.coarseSlope(x, z);
+    let h = 0;
+    // Rollers: long gentle swells, softened on groomed runs.
+    h += noise2(x * 0.022, z * 0.022, 41) * 0.8 * (1 - 0.5 * g);
+    // Small bumps everywhere off the groomed corduroy.
+    h += noise2(x * 0.085, z * 0.085, 43) * 0.32 * (1 - 0.85 * g);
+
+    // Mogul fields: patches off-piste, whole ungroomed runs, edges of groomed blacks.
+    const wild = THREE.MathUtils.smoothstep(noise2(x * 0.005, z * 0.005, 47), 0.05, 0.35);
+    let mm = wild * off;
+    if (ri) {
+      const r = ri.run, inside = 1 - off;
+      if (r.groomed === false) mm = Math.max(mm, 0.95 * inside);
+      else if (r.difficulty === 'black' || r.difficulty === 'double-black') mm = Math.max(mm, 0.85 * THREE.MathUtils.smoothstep(d, 0.55, 0.85) * inside);
+    }
+    mm *= (1 - g) * THREE.MathUtils.smoothstep(s, 0.2, 0.34) * (1 - THREE.MathUtils.smoothstep(s, 0.95, 1.2));
+    if (mm > 0.01) {
+      // Bumps on a warped, slightly irregular lattice so the field looks skied-in
+      // rather than machine-made; each bump gets its own size.
+      const wx = x + noise2(x * 0.06, z * 0.06, 49) * 2.2, wz = z + noise2(x * 0.06, z * 0.06, 50) * 2.2;
+      const ca = 0.83, sa = 0.56;
+      const u = (wx * ca - wz * sa) * 0.85, v = (wx * sa + wz * ca) * 0.95 + u * 0.15;
+      const m = (0.5 + 0.5 * Math.sin(u)) * (0.5 + 0.5 * Math.sin(v));
+      const size = 0.75 + 0.5 * (noise2(Math.floor(u / 6.283) * 1.7, Math.floor(v / 6.283) * 1.3, 51) * 0.5 + 0.5);
+      h += (m - 0.25) * 1.6 * mm * size;
+    }
+
+    // Wind lips and little drops off-piste: a sawtooth on a noise field gives
+    // gentle ramps that end in a ~1.2 m step (a lip one way, a drop the other).
+    // Zero-mean and faded in from run edges so nothing steps at a boundary.
+    const dm = off * THREE.MathUtils.smoothstep(noise2(x * 0.004, z * 0.004, 53), 0.1, 0.4)
+      * THREE.MathUtils.smoothstep(s, 0.25, 0.4) * (1 - THREE.MathUtils.smoothstep(s, 0.8, 1.0));
+    if (dm > 0.01) {
+      const q = (noise2(x * 0.011, z * 0.011, 59) * 0.5 + 0.5) * 7;
+      const f = q - Math.floor(q);
+      h += (THREE.MathUtils.smoothstep(f, 0.84, 1) - f + 0.42) * 1.3 * dm;
+    }
+    return h * (1 - quiet);
+  }
+
+  /**
+   * 0..1 how icy the snow is here: scraped patches on the steeper parts of
+   * groomed runs, wind-polished patches off-piste above the trees, and blue
+   * ice on steep high faces. Above 0.5 the surface counts as 'ice'.
+   */
+  iceAt(x: number, z: number): number {
+    const s = this.coarseSlope(x, z);
+    const nr = this.nearestRun(x, z);
+    let ice = 0;
+    if (nr && nr.run.groomed !== false) {
+      ice = THREE.MathUtils.smoothstep(noise2(x * 0.016, z * 0.016, 61), 0.3, 0.5) * THREE.MathUtils.smoothstep(s, 0.22, 0.38);
+    } else if (!nr) {
+      const h = this.baseHeight(x, z);
+      ice = THREE.MathUtils.smoothstep(noise2(x * 0.009, z * 0.009, 67), 0.35, 0.55)
+        * THREE.MathUtils.smoothstep(s, 0.3, 0.5) * THREE.MathUtils.smoothstep(h, this.treeLine - 100, this.treeLine + 150);
+      const steepHigh = THREE.MathUtils.smoothstep(this.terrainSlopeAt(x, z), 34, 40) * THREE.MathUtils.smoothstep(h, this.snowLine + 500, this.snowLine + 700);
+      ice = Math.max(ice, steepHigh);
+    }
+    return ice * (1 - this.quietness(x, z));
   }
 
   normalAt(x: number, z: number, out = new THREE.Vector3()): THREE.Vector3 {
@@ -138,11 +281,10 @@ export class Terrain implements TerrainQuery {
 
   surfaceAt(x: number, z: number): SurfaceType {
     const run = this.runAt(x, z);
-    if (run) return run.groomed === false ? 'packed' : 'groomed';
+    if (run) return this.iceAt(x, z) > 0.5 ? 'ice' : run.groomed === false ? 'packed' : 'groomed';
     const s = this.terrainSlopeAt(x, z);
     if (s > 48) return 'rock';
-    const h = this.baseHeight(x, z);
-    if (s > 36 && h > this.snowLine + 600) return 'ice';
+    if (this.iceAt(x, z) > 0.5) return 'ice';
     return 'powder';
   }
 
@@ -187,7 +329,8 @@ export class Terrain implements TerrainQuery {
     for (const run of runs) {
       for (let i = 0; i < run.path.length - 1; i++) {
         const [x0, z0] = run.path[i], [x1, z1] = run.path[i + 1];
-        const pad = run.width;
+        // Index a margin past the edge so features can fade in smoothly (runInfo).
+        const pad = run.width * 1.6;
         const cx0 = Math.floor((Math.min(x0, x1) - pad) / this.runCell), cx1 = Math.floor((Math.max(x0, x1) + pad) / this.runCell);
         const cz0 = Math.floor((Math.min(z0, z1) - pad) / this.runCell), cz1 = Math.floor((Math.max(z0, z1) + pad) / this.runCell);
         for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) {
@@ -213,6 +356,19 @@ export class Terrain implements TerrainQuery {
     return best ? { run: best, d: bd } : null;
   }
 
+  /** Nearest run within 1.5x its half width; d is distance / half width. */
+  private runInfo(x: number, z: number): { run: RunDef; d: number } | null {
+    const arr = this.runGrid.get(key(Math.floor(x / this.runCell), Math.floor(z / this.runCell)));
+    if (!arr) return null;
+    let best: RunDef | null = null, bd = Infinity;
+    for (const { run, i } of arr) {
+      const [x0, z0] = run.path[i], [x1, z1] = run.path[i + 1];
+      const d = segDist(x, z, x0, z0, x1, z1) / run.width;
+      if (d < 1.5 && d < bd) { bd = d; best = run; }
+    }
+    return best ? { run: best, d: bd } : null;
+  }
+
   runAt(x: number, z: number): RunDef | null { return this.nearestRun(x, z)?.run ?? null; }
 
   /** 0..1: how "groomed" this point is (1 at run centre). Used by shading + micro detail. */
@@ -226,6 +382,8 @@ export class Terrain implements TerrainQuery {
 }
 
 const _n = new THREE.Vector3();
+/** Spacing of the feature lattice; matches the LOD-0 mesh (256 m chunks / 128 segments). */
+const FEATURE_STEP = 2;
 const key = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
 
 function segDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number) {

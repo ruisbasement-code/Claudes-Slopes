@@ -45,6 +45,8 @@ export function createTerrainMaterial(): { material: THREE.MeshStandardMaterial;
       .replace('#include <common>', `#include <common>
 attribute float aGroom;
 attribute float aForest;
+attribute float aIce;
+varying float vIce;
 varying vec3 vWPos;
 varying vec3 vWNormal;
 varying float vGroom;
@@ -53,7 +55,8 @@ varying float vForest;`)
 vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vWNormal = normalize(mat3(modelMatrix) * objectNormal);
 vGroom = aGroom;
-vForest = aForest;`);
+vForest = aForest;
+vIce = aIce;`);
 
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -68,6 +71,7 @@ varying vec3 vWPos;
 varying vec3 vWNormal;
 varying float vGroom;
 varying float vForest;
+varying float vIce;
 ${NOISE}
 float tRock; float tIce; float tSparkle;
 // Full-resolution DEM normal (sharp ridges at any LOD), blended in with distance.
@@ -94,6 +98,9 @@ vec3 terrainNormal(){
   tRock = clamp(max(rockSlope, belowSnow * 0.85) * (1.0 - vGroom), 0.0, 1.0);
   // A hint of glacier blue on steep high faces.
   tIce = smoothstep(0.18, 0.3, slope) * smoothstep(uSnowLine + 1200.0, uSnowLine + 2200.0, vWPos.y) * (1.0 - tRock) * smoothstep(0.4, 0.6, big);
+  // Icy patches from the terrain (slick in the physics too): soft-edged, glossy.
+  float icePatch = smoothstep(0.3, 0.6, vIce) * (1.0 - tRock);
+  tIce = max(tIce, icePatch);
 
   // Cozy snow: soft cream where the sun hits, gentle lavender-blue in the shade.
   float sunN = clamp(dot(n, normalize(uSunDir)), 0.0, 1.0);
@@ -118,15 +125,16 @@ vec3 terrainNormal(){
   float ledge = smoothstep(0.45, 0.7, soft) * (1.0 - smoothstep(0.3, 0.55, slope));
   rock = mix(rock, snow, ledge * 0.75);
 
-  vec3 ice = vec3(0.70, 0.84, 0.95);
+  // Polished ice: clean pale blue, a touch lighter on the broad swells.
+  vec3 ice = mix(vec3(0.58, 0.76, 0.98), vec3(0.72, 0.86, 1.0), big);
   vec3 col = mix(snow, rock, tRock);
-  col = mix(col, ice, tIce * 0.5);
+  col = mix(col, ice, tIce * 0.9);
   diffuseColor.rgb *= col;
-  tSparkle = (1.0 - tRock) * (1.0 - vForest);
+  tSparkle = (1.0 - tRock) * (1.0 - vForest) * (1.0 + tIce);
 }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(0.85, 0.95, tRock);
-roughnessFactor = mix(roughnessFactor, 0.45, tIce);`)
+roughnessFactor = mix(roughnessFactor, 0.22, tIce);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 normal = normalize((viewMatrix * vec4(terrainNormal(), 0.0)).xyz);
 {
@@ -160,6 +168,6 @@ normal = normalize((viewMatrix * vec4(terrainNormal(), 0.0)).xyz);
   totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * g * sunFacing * 2.5;
 }`);
   };
-  material.customProgramCacheKey = () => 'terrain-v3-cozy';
+  material.customProgramCacheKey = () => 'terrain-v4-features';
   return { material, uniforms };
 }

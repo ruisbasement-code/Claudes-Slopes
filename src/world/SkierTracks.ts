@@ -121,24 +121,34 @@ export class SkierTracks {
       const surf = T.surfaceAt(sx, sz);
       if (surf === 'rock' || surf === 'ice') continue;
       // Walk down the fall line, smoothing the direction so the line flows.
-      const line: Array<[number, number]> = [];
+      let line: Array<[number, number]> = [];
       let x = sx, z = sz, dx = 0, dz = 0;
       const maxSteps = Math.floor((250 + rand() * 650) / STEP);
       for (let k = 0; k < maxSteps; k++) {
-        T.normalAt(x, z, n);
+        // Fall line of the smooth mountain (ignores moguls and bumps).
+        const e = 3;
+        n.set(T.smoothHeightAt(x - e, z) - T.smoothHeightAt(x + e, z), 2 * e, T.smoothHeightAt(x, z - e) - T.smoothHeightAt(x, z + e)).normalize();
         const flat = Math.hypot(n.x, n.z);
         const slope = Math.asin(Math.min(1, flat)) * 57.3;
         // Lift tops and ridges are flat: let riders skate a few metres before the drop.
         if ((slope < 6 && k > 20) || slope > 50 || !T.inBounds(x, z, 60)) break;
         if (flat < 1e-4) break;
         const gx = n.x / flat, gz = n.z / flat;
-        dx = dx * 0.85 + gx * 0.15; dz = dz * 0.85 + gz * 0.15;
+        dx = dx * 0.93 + gx * 0.07; dz = dz * 0.93 + gz * 0.07;
         if (k === 0) { dx = gx; dz = gz; }
         const dl = Math.hypot(dx, dz) || 1;
         x += (dx / dl) * STEP; z += (dz / dl) * STEP;
         line.push([x, z]);
       }
       if (line.length < 30) continue;
+      // Smooth the centre line so the riders' turns flow instead of zigzagging.
+      for (let pass = 0; pass < 3; pass++) {
+        line = line.map((p, i) => {
+          if (i === 0 || i === line.length - 1) return p;
+          const a = line[i - 1], b = line[i + 1];
+          return [(a[0] + p[0] * 2 + b[0]) / 4, (a[1] + p[1] * 2 + b[1]) / 4];
+        });
+      }
       this.addRider(line, 6 + rand() * 10, 0.95, rand, false);
     }
   }
@@ -150,8 +160,10 @@ export class SkierTracks {
     const i0 = partial ? Math.floor(rand() * line.length * 0.35) : 0;
     const i1 = partial ? Math.floor(line.length * (0.6 + rand() * 0.4)) : line.length;
     const lambda = style === 'skidder' ? 14 + rand() * 12 : 20 + rand() * 22;
-    const amp = half * (0.25 + rand() * 0.45);
-    const centre = (rand() - 0.5) * half * 0.8;
+    const centre = (rand() - 0.5) * half * 0.6;
+    // Keep turns round: a wide swing on a short wavelength makes sharp zigzags,
+    // and a swing past the run edge gets clamped into a corner.
+    const amp = Math.min(half * (0.25 + rand() * 0.45), lambda * 0.22, half * 0.88 - Math.abs(centre));
     const phase = rand() * Math.PI * 2;
     const out: number[] = [];
     let px = NaN, pz = NaN;
