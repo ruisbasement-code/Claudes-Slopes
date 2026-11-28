@@ -11,8 +11,12 @@ export interface TerrainQuery {
   heightAt(x: number, z: number): number;
   /** Unit surface normal. Pass `out` to avoid allocation. */
   normalAt(x: number, z: number, out?: THREE.Vector3): THREE.Vector3;
-  /** Slope angle in degrees (0 = flat). */
+  /** Slope angle in degrees (0 = flat) of the exact surface incl. small bumps. */
   slopeAt(x: number, z: number): number;
+  /** Slope of the mountain itself over ~16 m (ignores bumps); used for ratings. */
+  terrainSlopeAt(x: number, z: number): number;
+  /** 0..1, how groomed the snow is here (1 = middle of a groomed run). */
+  groomFactor(x: number, z: number): number;
   /** Surface kind for friction / sound / particles. */
   surfaceAt(x: number, z: number): SurfaceType;
   /** Rating shown in the HUD: the run's rating when on a run, else derived from slope. */
@@ -77,6 +81,15 @@ export interface WorldAPI {
   spawnPosition(spawnId?: string): { x: number; y: number; z: number; heading: number };
   /** Scene groups other modules should add to (cleared on location change, except `persistent`). */
   readonly groups: { terrain: THREE.Group; props: THREE.Group; resort: THREE.Group; persistent: THREE.Group };
+  /**
+   * Supply curated runs/lifts/lodges (world X/Z) for a location. Called inside
+   * loadLocation() before terrain + trees are built; returned fields replace baked data.
+   */
+  addLocationDataProvider(fn: (loc: LocationDef) => Partial<Pick<LocationDef, 'runs' | 'lifts' | 'lodges'>> | null | undefined): void;
+  /** Build full-detail terrain + trees around (x,z) now. Called automatically on player:teleport. */
+  warmup(x: number, z: number): void;
+  /** Heading (yaw) pointing straight down the fall line at (x,z). */
+  downhillHeading(x: number, z: number): number;
   /** Normalised direction *towards* the sun. */
   readonly sunDirection: THREE.Vector3;
 }
