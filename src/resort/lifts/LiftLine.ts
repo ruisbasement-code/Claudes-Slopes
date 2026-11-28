@@ -787,11 +787,18 @@ export class LiftLine {
   /** Forward speed of carrier k in m/s (for HUD). */
   carrierSpeed(k: number) { return this.speedAt(this.carrierS(k)); }
 
-  update(dt: number) {
+  update(dt: number) { this.advance(dt); this.redraw(); }
+
+  /** Move the rope on (cheap; every frame for every lift). */
+  advance(dt: number) {
     this.phase += dt;
-    if (!this.mesh) return;
     const spin = (this.spec.speed / Math.max(0.5, this.gauge / 2)) * dt;
     for (const w of this.wheels) w.rotation.y += spin;
+  }
+
+  /** Write carrier transforms for the current phase. */
+  redraw() {
+    if (!this.mesh) return;
     const time = performance.now() / 1000;
     for (let k = 0; k < this.count; k++) {
       this.carrierMatrix(k, tmpM, time);
