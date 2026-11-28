@@ -34,6 +34,12 @@ export class Engine {
   private last = 0;
   private running = false;
   fps = 60;
+  /**
+   * Automatic resolution scaling (0.6..1) on top of settings.graphics.resolutionScale:
+   * drops when fps stays under ~45 and recovers above ~58.
+   */
+  dynamicScale = 1;
+  private perfTimer = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -64,7 +70,7 @@ export class Engine {
   resize() {
     const w = this.container.clientWidth || innerWidth;
     const h = this.container.clientHeight || innerHeight;
-    const pr = Math.min(devicePixelRatio, 2) * settings.graphics.resolutionScale;
+    const pr = Math.min(devicePixelRatio, 2) * settings.graphics.resolutionScale * this.dynamicScale;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -83,6 +89,12 @@ export class Engine {
       const raw = Math.min((now - this.last) / 1000, 0.1);
       this.last = now;
       this.fps += (1 / Math.max(raw, 1e-4) - this.fps) * 0.05;
+      this.perfTimer += raw;
+      if (this.perfTimer > 2.5 && state.mode === 'playing') {
+        this.perfTimer = 0;
+        const next = this.fps < 45 ? Math.max(0.6, this.dynamicScale - 0.1) : this.fps > 58 ? Math.min(1, this.dynamicScale + 0.05) : this.dynamicScale;
+        if (Math.abs(next - this.dynamicScale) > 1e-3) { this.dynamicScale = next; this.resize(); }
+      }
       const dt = raw * this.timeScale;
       state.time += dt;
       for (const s of this.systems) {
