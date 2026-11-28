@@ -88,6 +88,19 @@ chair). Indoors, src/resort moves the anchor from WASD relative to the camera ya
 null, the player resumes at its current position (src/resort places it at the unload ramp / lodge door and
 emits `lift:exit` / `lodge:exit`).
 
+### Resort (`src/resort`)
+
+- Curated real-world data in `src/resort/data` (Whistler Blackcomb, Stevens Pass: lifts with seats/speed/colour,
+  named runs with real ratings, lodges with menus). Handed to the world through `addLocationDataProvider`, so
+  runs shade the terrain and trees stay off lift lines.
+- `LiftLine` builds terminals, towers (placed greedily along the real terrain profile), haul rope and instanced
+  carriers; detachables slow to walking pace in the terminals. `LiftRider` handles E to board, Tab time-lapse
+  (8x via `engine.timeScale`), hold Tab to skip, and unloading onto the snow past the ramp.
+- `Lodge` builds the exterior on the mountain and a walkable interior (built under the terrain, entered with a
+  fade). `LodgeVisit`: walk with WASD, E to order at the counter, carry the tray, E to sit and eat, Tab to hurry.
+  Emits `lodge:meal` when a meal is finished.
+- `resortAPI` (also `window.resort`) exposes `lifts`, `lodges` and `blocked(x, z)` for other modules.
+
 ### Events (`src/core/EventBus.ts`)
 
 Typed. Append new events to `GameEvents`, never rename. Current ones:

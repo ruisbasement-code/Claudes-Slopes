@@ -12,6 +12,10 @@ type Phase =
   | { kind: 'unloading'; lift: LiftLine; stop: Stop; from: THREE.Vector3; fromHeading: number; t: number };
 
 const FF = 8;
+/** Safety bar pivots at the top of the backrest; lowered it rests just above the riders' laps. */
+const BAR_PIVOT_Y = -2.42;
+const BAR_DOWN = 0.24;
+const BAR_UP = -1.65;
 const m4 = new THREE.Matrix4();
 const v3 = new THREE.Vector3();
 const q = new THREE.Quaternion();
@@ -22,9 +26,10 @@ export class LiftRider {
   phase: Phase = { kind: 'idle' };
   private anchor: PlayerAnchor;
   private bar: THREE.Mesh | null = null;
-  private barAngle = -1.6;
+  private barAngle = BAR_UP;
   private ff = 1;
   private skipping = false;
+  private tabConsumed = false;
 
   constructor(private ctx: GameContext, private ui: ResortUI, private lifts: () => LiftLine[]) {
     this.anchor = { kind: 'lift', position: new THREE.Vector3(), heading: 0, velocity: new THREE.Vector3(), pose: 'stand', equipmentOn: true };
@@ -127,9 +132,12 @@ export class LiftRider {
       this.updateBar(lift, ph.k, s, ph.endS, realDt);
 
       // Time-lapse / skip on Tab
-      const skipKey = 'skip';
-      if (input.justReleased(skipKey) && !this.skipping) this.setFF(this.ff > 1 ? 1 : FF);
-      if (input.heldFor(skipKey) > 0.6 && !this.skipping) this.skip(lift, ph.k, ph.endS);
+      // Tab tap toggles time-lapse; holding it skips to the top.
+      if (input.heldFor('skip') > 0.6 && !this.tabConsumed && !this.skipping) { this.tabConsumed = true; void this.skip(lift, ph.k, ph.endS); }
+      if (input.justReleased('skip')) {
+        if (!this.tabConsumed && !this.skipping) this.setFF(this.ff > 1 ? 1 : FF);
+        this.tabConsumed = false;
+      }
 
       const total = ph.endS - ph.startS;
       const prog = (s - ph.startS) / total;
@@ -175,7 +183,7 @@ export class LiftRider {
       lift.phase += d;
       // Advance the clock by the time skipped (sun moves on like it would).
       this.ctx.state.timeOfDay = (this.ctx.state.timeOfDay + d / 3600) % 24;
-      this.barAngle = 0;
+      this.barAngle = BAR_DOWN;
     }, 250);
     this.skipping = false;
   }
@@ -234,17 +242,17 @@ export class LiftRider {
     this.bar.matrixAutoUpdate = false;
     this.bar.castShadow = true;
     this.ctx.world.groups.resort.add(this.bar);
-    this.barAngle = -1.6;
+    this.barAngle = BAR_UP;
   }
 
   private updateBar(lift: LiftLine, k: number, s: number, endS: number, dt: number) {
     if (!this.bar) return;
     const ph = this.phase;
-    const want = k >= 0 && ph.kind === 'riding' && ph.t > 5 && endS - s > 45 ? 0 : -1.6;
+    const want = k >= 0 && ph.kind === 'riding' && ph.t > 5 && endS - s > 45 ? BAR_DOWN : BAR_UP;
     this.barAngle += (want - this.barAngle) * Math.min(1, dt * 2.2);
     if (k >= 0) lift.carrierMatrix(k, m4);
     else if (ph.kind === 'unloading') { /* keep last matrix */ }
-    const pivot = new THREE.Matrix4().makeTranslation(0, -2.75, -0.55);
+    const pivot = new THREE.Matrix4().makeTranslation(0, BAR_PIVOT_Y, -0.5);
     const rot = new THREE.Matrix4().makeRotationX(this.barAngle);
     if (k >= 0) this.bar.matrix.copy(m4).multiply(pivot).multiply(rot);
     this.bar.matrixWorldNeedsUpdate = true;

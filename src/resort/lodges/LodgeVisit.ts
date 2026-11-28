@@ -23,7 +23,6 @@ export class LodgeVisit {
   private tray: MenuItem | null = null;
   private anchor: PlayerAnchor = { kind: 'lodge', position: new THREE.Vector3(), heading: 0, velocity: new THREE.Vector3(), pose: 'idle', equipmentOn: false, holding: null };
   private busy = false;
-  private savedMode: 'ski' | 'snowboard' | 'walk' = 'ski';
 
   constructor(private ctx: GameContext, private ui: ResortUI) {}
 
@@ -33,7 +32,6 @@ export class LodgeVisit {
     if (this.busy) return;
     this.busy = true;
     const st = this.ctx.state;
-    this.savedMode = st.player.mode === 'snowboard' ? 'snowboard' : st.player.mode === 'walk' ? 'walk' : 'ski';
     await this.ui.fade(() => {
       lodge.enter();
       this.lodge = lodge;
@@ -76,7 +74,6 @@ export class LodgeVisit {
       this.ctx.saves.recordSafeSpot(lodge.doorOutside.clone(), lodge.outsideHeading, 0);
     }, 250);
     this.busy = false;
-    void this.savedMode;
   }
 
   /** Hard reset on location change. */

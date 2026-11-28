@@ -263,14 +263,17 @@ export class Lodge {
     // fireplace on the -x wall
     add(new THREE.Mesh(new THREE.BoxGeometry(1.2, H, 3.6), stone), -W / 2 + 0.6, H / 2, 0);
     add(new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.25, 4), darkWood), -W / 2 + 0.7, 1.9, 0);
-    const hearth = add(new THREE.Mesh(new THREE.BoxGeometry(0.7, 1.1, 1.8), new THREE.MeshStandardMaterial({ color: 0x120c08, roughness: 1 })), -W / 2 + 0.95, 0.65, 0);
-    void hearth;
-    this.fire = add(new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.8, 10), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9 })), -W / 2 + 1.0, 0.55, 0);
+    // firebox opening on the chimney face, hearth slab, logs and flames in front of it
+    const opening = add(new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.2), new THREE.MeshBasicMaterial({ color: 0x0d0805 })), -W / 2 + 1.21, 0.75, 0);
+    opening.rotation.y = Math.PI / 2;
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.15, 3.2), stone), -W / 2 + 1.6, 0.075, 0);
+    this.fire = add(new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.75, 10), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85 })), -W / 2 + 1.45, 0.55, 0);
+    this.fire.castShadow = false;
     for (let i = 0; i < 3; i++) {
-      const log = add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.2, 8), darkWood), -W / 2 + 1.05, 0.22, (i - 1) * 0.15);
+      const log = add(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.1, 8), darkWood), -W / 2 + 1.5, 0.24, (i - 1) * 0.15);
       log.rotation.x = Math.PI / 2; log.rotation.z = (i - 1) * 0.3;
     }
-    this.colliders.push({ x0: -W / 2, z0: -1.9, x1: -W / 2 + 1.5, z1: 1.9 });
+    this.colliders.push({ x0: -W / 2, z0: -1.9, x1: -W / 2 + 2.1, z1: 1.9 });
     // armchairs by the fire
     for (const s of [-1, 1]) {
       const ch = this.chair(midWood, 0x6b2a24);
@@ -288,15 +291,14 @@ export class Lodge {
     add(new THREE.Mesh(new THREE.BoxGeometry(9, 1.05, 0.9), midWood), 0, 0.525, counterZ);
     add(new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.08, 1.1), new THREE.MeshStandardMaterial({ color: 0x2c2c2c, roughness: 0.3, metalness: 0.3 })), 0, 1.09, counterZ);
     // glass sneeze guard + display dishes
-    const guard = add(new THREE.Mesh(new THREE.BoxGeometry(6, 0.5, 0.03), new THREE.MeshStandardMaterial({ color: 0xcfe6ff, transparent: true, opacity: 0.25, roughness: 0.05 })), -1, 1.45, counterZ + 0.1);
-    void guard;
+    add(new THREE.Mesh(new THREE.BoxGeometry(6, 0.5, 0.03), new THREE.MeshStandardMaterial({ color: 0xcfe6ff, transparent: true, opacity: 0.25, roughness: 0.05 })), -1, 1.45, counterZ + 0.1);
     this.spec.menu.forEach((it, i) => {
       const d = dishModel(it.dish);
       d.position.set(-3.6 + i * 1.3, 1.13, counterZ - 0.1);
       g.add(d);
     });
     // menu board
-    const board = add(new THREE.Mesh(new THREE.PlaneGeometry(5, 3.1), new THREE.MeshStandardMaterial({ map: menuBoardTexture(this.spec.name, this.spec.menu), roughness: 0.9, emissive: 0xffffff, emissiveIntensity: 0.15, emissiveMap: null })), 0, 3.0, -D / 2 + 0.02);
+    const board = add(new THREE.Mesh(new THREE.PlaneGeometry(5, 3.1), new THREE.MeshStandardMaterial({ map: menuBoardTexture(this.spec.name, this.spec.menu), roughness: 0.9, emissive: 0xffffff, emissiveIntensity: 0.06, emissiveMap: null })), 0, 3.0, -D / 2 + 0.02);
     (board.material as THREE.MeshStandardMaterial).emissiveMap = (board.material as THREE.MeshStandardMaterial).map;
     // register
     add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.4), new THREE.MeshStandardMaterial({ color: 0x222222 })), 3.6, 1.28, counterZ);
@@ -356,7 +358,7 @@ export class Lodge {
     const l1 = new THREE.PointLight(warm, 30, 16, 1.6); l1.position.set(-2, H - 1, 1);
     const l2 = new THREE.PointLight(warm, 30, 16, 1.6); l2.position.set(5, H - 1, 1);
     const l3 = new THREE.PointLight(0xfff0dd, 22, 12, 1.6); l3.position.set(0, H - 1, -4.5);
-    this.fireLight = new THREE.PointLight(0xff8a3a, 18, 10, 1.6); this.fireLight.position.set(-W / 2 + 1.6, 0.9, 0);
+    this.fireLight = new THREE.PointLight(0xff8a3a, 18, 10, 1.6); this.fireLight.position.set(-W / 2 + 2.0, 0.9, 0);
     this.fireLight.castShadow = false;
     this.lights = [l1, l2, l3, this.fireLight];
   }

@@ -75,8 +75,7 @@ export function dishModel(dish: MenuItem['dish']) {
       g.add(plate);
       const w = new THREE.CylinderGeometry(0.13, 0.13, 0.012, 3, 1, false, 0, Math.PI / 3);
       add(w, 0xe3a64a, 0.03);
-      const top = add(new THREE.CylinderGeometry(0.12, 0.12, 0.005, 3, 1, false, 0, Math.PI / 3), 0xc2402a, 0.038);
-      void top;
+      add(new THREE.CylinderGeometry(0.12, 0.12, 0.005, 3, 1, false, 0, Math.PI / 3), 0xc2402a, 0.038);
       for (let i = 0; i < 4; i++) add(new THREE.CylinderGeometry(0.012, 0.012, 0.004, 10), 0x8e1d1d, 0.043, 0.02 + i * 0.02, 0.02 + (i % 2) * 0.02);
       break;
     }

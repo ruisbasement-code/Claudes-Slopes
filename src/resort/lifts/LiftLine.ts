@@ -85,7 +85,7 @@ export class LiftLine {
     const gondola = spec.kind === 'gondola' || spec.kind === 'tram';
     this.gauge = spec.kind === 'tbar' ? 3 : gondola ? (spec.seats > 12 ? 11 : 6.5) : 5 + spec.seats * 0.2;
     this.cableH = spec.kind === 'tbar' ? 5.2 : this.carrier.drop + 1.8;
-    this.lowSpeed = spec.detachable ? 0.75 : spec.speed;
+    this.lowSpeed = spec.detachable ? 1.1 : spec.speed;
     this.group.name = `lift:${spec.id}`;
 
     const path = spec.path.slice();
@@ -238,7 +238,7 @@ export class LiftLine {
     this.downEndS = this.loop[downEnd].s;
     this.bExitS = this.loop[4].s;
     this.tExitS = this.loop[downStart + 4].s;
-    const loadUpS = this.loop[2].s; // a few metres into the bottom terminal
+    const loadUpS = this.loop[3].s; // a few metres before the terminal exit
     // speed profile: slow inside terminals for detachables
     let t = 0;
     this.tau = this.loop.map((p, i) => {
@@ -309,9 +309,9 @@ export class LiftLine {
       this.group.add(tm);
     }
     // Terminals
-    this.group.add(this.terminal(this.bottom, this.upDir, true, obstacles, mat));
+    this.group.add(this.terminal(this.bottom, this.upDir, true, obstacles));
     const dirN = new THREE.Vector2(center[center.length - 1].x - center[center.length - 2].x, center[center.length - 1].z - center[center.length - 2].z).normalize();
-    this.group.add(this.terminal(this.top, dirN, false, obstacles, mat));
+    this.group.add(this.terminal(this.top, dirN, false, obstacles));
     // Haul rope
     const pos: number[] = [];
     for (const p of this.loop) pos.push(p.x, p.y + 0.05, p.z);
@@ -335,7 +335,7 @@ export class LiftLine {
     this.update(0);
   }
 
-  private terminal(at: THREE.Vector3, dir: THREE.Vector2, isBottom: boolean, obstacles: ObstacleQuery, mat: THREE.Material) {
+  private terminal(at: THREE.Vector3, dir: THREE.Vector2, isBottom: boolean, obstacles: ObstacleQuery) {
     const g = new THREE.Group();
     const yaw = Math.atan2(dir.x, dir.y);
     g.position.copy(at);
@@ -389,7 +389,6 @@ export class LiftLine {
     sign.position.set(0, this.cableH + 4.4, off + (isBottom ? -TL * 0.95 : TL * 0.95));
     sign.rotation.y = isBottom ? Math.PI : 0;
     g.add(sign);
-    void mat;
     // collider (one per side so you can still ski through the middle)
     const wx = Math.cos(yaw), wz = -Math.sin(yaw);
     for (const sx of [-1, 1]) {
@@ -402,6 +401,7 @@ export class LiftLine {
   // ---------------------------------------------------------------- runtime
 
   get carrierCount() { return this.count; }
+  get towersCount() { return this.towers.length; }
 
   /** Loop arc length of carrier k at the current phase. */
   carrierS(k: number) { return this.sAtTime(this.phase + (k * this.loopTime) / this.count); }

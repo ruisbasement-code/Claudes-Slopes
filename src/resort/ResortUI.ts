@@ -40,7 +40,7 @@ const CSS = `
 .rs-dish{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-size:17px}
 .rs-close{margin-top:10px;width:100%;padding:9px;border:0;border-radius:12px;background:transparent;color:#fff;opacity:.6;font:inherit;cursor:pointer}
 .rs-close:hover{opacity:1}
-.rs-meal{position:absolute;left:50%;bottom:24%;transform:translateX(-50%);width:220px;opacity:0;transition:opacity .3s;text-align:center;font-size:13px}
+.rs-meal{position:absolute;left:50%;bottom:24%;transform:translateX(-50%);width:300px;white-space:nowrap;opacity:0;transition:opacity .3s;text-align:center;font-size:13px}
 .rs-meal.on{opacity:1}
 .rs-meal .rs-bar>i{background:linear-gradient(90deg,#ffc77c,#fff)}
 `;

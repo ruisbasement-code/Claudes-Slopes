@@ -72,13 +72,13 @@ export function chairGeometry(seats: number, accent: number): CarrierInfo {
 export function safetyBarGeometry(seats: number): THREE.BufferGeometry {
   const width = seats * 0.62 + 0.2;
   const parts = [
-    cyl(0.03, width, 0, 0, 0.75, STEEL, 'x'),
-    cyl(0.03, 0.75, -width / 2, 0, 0.375, STEEL, 'z'),
-    cyl(0.03, 0.75, width / 2, 0, 0.375, STEEL, 'z'),
-    // footrest
-    cyl(0.025, width * 0.8, 0, -0.75, 0.8, STEEL, 'x'),
-    cyl(0.025, 0.75, -width * 0.3, -0.375, 0.78, STEEL),
-    cyl(0.025, 0.75, width * 0.3, -0.375, 0.78, STEEL),
+    cyl(0.03, width, 0, 0, 0.85, STEEL, 'x'),
+    cyl(0.03, 0.85, -width / 2, 0, 0.425, STEEL, 'z'),
+    cyl(0.03, 0.85, width / 2, 0, 0.425, STEEL, 'z'),
+    // footrest hanging from the bar
+    cyl(0.025, width * 0.8, 0, -0.85, 0.95, STEEL, 'x'),
+    cyl(0.025, 0.85, -width * 0.3, -0.425, 0.9, STEEL),
+    cyl(0.025, 0.85, width * 0.3, -0.425, 0.9, STEEL),
   ];
   return mergeGeometries(parts)!;
 }

@@ -1,5 +1,5 @@
 import type { GameContext } from '../core/Context';
-import type { LiftDef, LodgeDef } from '../core/types';
+import type { LiftDef, LodgeDef, RunDef } from '../core/types';
 import { project } from '../world/geo';
 import { RESORTS, type MenuItem, type ResortDef } from './data';
 import { LiftLine, type LiftSpec } from './lifts/LiftLine';
@@ -32,6 +32,9 @@ const PALETTE = [0xc8102e, 0x2a6fdb, 0x1e8f5a, 0xe0b000, 0x6a3fb5, 0x111111];
 export const resortAPI = {
   lifts: [] as LiftLine[],
   lodges: [] as Lodge[],
+  /** Runtime controllers (debugging from the console: game.resort.rider / .visit). */
+  rider: null as LiftRider | null,
+  visit: null as LodgeVisit | null,
   /** True when (x,z) is within `r` m of a lift line or lodge, i.e. keep trees/rocks out. */
   blocked(x: number, z: number, r = 12): boolean {
     for (const l of resortAPI.lifts) if (l.nearLine(x, z, r)) return true;
@@ -46,6 +49,9 @@ export function install(ctx: GameContext): void {
   let lodges: Lodge[] = [];
   const rider = new LiftRider(ctx, ui, () => lifts);
   const visit = new LodgeVisit(ctx, ui);
+  resortAPI.rider = rider;
+  resortAPI.visit = visit;
+  (window as any).resort = resortAPI;
   let ackTimer = 0;
   const fallbackCam = { yaw: 0, pitch: 0, active: false };
   let frame = 0;
@@ -67,18 +73,9 @@ export function install(ctx: GameContext): void {
     const curated = RESORTS[loc.id];
     const T = ctx.world.terrain;
     const group = ctx.world.groups.resort;
-    const P = (lat: number, lon: number) => project(lat, lon, loc.lat, loc.lon);
 
-    // ---- lifts
-    let defs: LiftDef[] = loc.lifts ?? [];
-    if (!defs.length && curated) {
-      defs = curated.lifts.map((l) => ({
-        id: l.id, name: l.name, type: l.kind === 'carpet' ? 'tbar' : l.kind,
-        path: [l.bottom, ...(l.via ?? []), l.top].map((p) => P(p.lat, p.lon)),
-        seats: l.seats, speed: l.speed,
-      }));
-      loc.lifts = defs;
-    }
+    // ---- lifts (curated data was handed to the world by the provider below, before trees were placed)
+    const defs: LiftDef[] = loc.lifts ?? [];
     const half = T.size / 2 - 50;
     for (const d of defs) {
       if (!d.path || d.path.length < 2) continue;
@@ -94,11 +91,7 @@ export function install(ctx: GameContext): void {
     }
 
     // ---- lodges
-    let ldefs: LodgeDef[] = loc.lodges ?? [];
-    if (!ldefs.length && curated) {
-      ldefs = curated.lodges.map((l) => { const [x, z] = P(l.at.lat, l.at.lon); return { id: l.id, name: l.name, x, z, heading: l.facing }; });
-      loc.lodges = ldefs;
-    }
+    const ldefs: LodgeDef[] = loc.lodges ?? [];
     const interiorY = T.minHeight - 320;
     for (const d of ldefs.filter((l) => l.name).slice(0, 10)) {
       if (!T.inBounds(d.x, d.z, 60)) continue;
@@ -118,6 +111,25 @@ export function install(ctx: GameContext): void {
     resortAPI.lifts = lifts; resortAPI.lodges = lodges;
     console.info(`[resort] ${loc.id}: ${lifts.length} lifts, ${lodges.length} lodges`);
   };
+
+  // Curated runs/lifts/lodges go to the world before terrain shading and tree placement.
+  ctx.world.addLocationDataProvider((loc) => {
+    const r = RESORTS[loc.id];
+    if (!r) return null;
+    const P = (lat: number, lon: number) => project(lat, lon, loc.lat, loc.lon);
+    const out: { runs?: RunDef[]; lifts?: LiftDef[]; lodges?: LodgeDef[] } = {};
+    if (!loc.runs.length) out.runs = r.runs.map((run) => ({
+      id: run.id, name: run.name, difficulty: run.difficulty, groomed: run.groomed,
+      width: run.width / 2, path: run.path.map((p) => P(p.lat, p.lon)),
+    }));
+    if (!loc.lifts.length) out.lifts = r.lifts.map((l) => ({
+      id: l.id, name: l.name, type: l.kind === 'carpet' ? 'tbar' : l.kind,
+      path: [l.bottom, ...(l.via ?? []), l.top].map((p) => P(p.lat, p.lon)),
+      seats: l.seats, speed: l.speed,
+    }));
+    if (!loc.lodges.length) out.lodges = r.lodges.map((l) => { const [x, z] = P(l.at.lat, l.at.lon); return { id: l.id, name: l.name, x, z, heading: l.facing }; });
+    return out;
+  });
 
   ctx.bus.on('location:loading', (p) => { if (p.progress < 0.05) teardown(); });
   ctx.bus.on('location:loaded', () => build());
