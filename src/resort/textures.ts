@@ -33,6 +33,42 @@ export function makeSignTexture(text: string, color: number) {
   return tex(c);
 }
 
+/** Short white label on a soft rounded pill (station arrows). */
+export function makeTextTexture(text: string, color: number) {
+  const [c, g] = canvas(512, 128);
+  g.fillStyle = hex(color);
+  roundRect(g, 4, 4, 504, 120, 56); g.fill();
+  g.fillStyle = '#ffffff';
+  g.font = '700 64px system-ui, -apple-system, Segoe UI, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 256, 68);
+  return tex(c);
+}
+
+/** Lift info board: coloured header with the name, details underneath. */
+export function makeBoardTexture(title: string, sub: string, color: number) {
+  const [c, g] = canvas(640, 400);
+  g.fillStyle = '#f6f1e7';
+  g.fillRect(0, 0, 640, 400);
+  g.fillStyle = hex(color);
+  roundRect(g, 24, 24, 592, 150, 28); g.fill();
+  g.fillStyle = '#ffffff';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  let size = 72;
+  g.font = `700 ${size}px system-ui, sans-serif`;
+  while (g.measureText(title).width > 560 && size > 32) { size -= 4; g.font = `700 ${size}px system-ui, sans-serif`; }
+  g.fillText(title, 320, 102);
+  g.fillStyle = '#3d4a6b';
+  g.font = '600 34px system-ui, sans-serif';
+  g.fillText(sub, 320, 236);
+  g.font = '600 30px system-ui, sans-serif';
+  g.fillStyle = '#6b7894';
+  g.fillText('Lift line this way  ⟶', 320, 320);
+  return tex(c);
+}
+
 function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   g.beginPath();
   g.moveTo(x + r, y);

@@ -6,7 +6,7 @@ import { saves } from '../core/SaveService';
 import type { LiftDef, LodgeDef, RunDef } from '../core/types';
 import { project } from './geo';
 import { LOCATIONS, getLocation } from './locations';
-import { Terrain, proceduralHeights } from './Terrain';
+import { Terrain, proceduralHeights, type TerrainPad } from './Terrain';
 import type { LocationDef, Obstacle, ObstacleQuery, WorldAPI } from './WorldAPI';
 import { TerrainRenderer } from './TerrainRenderer';
 import { Environment } from './Environment';
@@ -16,6 +16,8 @@ import { buildRunMarkers } from './RunMarkers';
 import { SnowSpray } from './SnowSpray';
 
 /** Supplies runs/lifts/lodges for a location (world-space). Registered by other modules, e.g. src/resort. */
+/** Supplies flattened pads (lift stations etc.) once runs/lifts/lodges are final, before the terrain mesh is built. */
+export type TerrainPadProvider = (loc: LocationDef) => TerrainPad[] | null | undefined;
 export type LocationDataProvider = (loc: LocationDef) => Partial<Pick<LocationDef, 'runs' | 'lifts' | 'lodges'>> | null | undefined;
 
 /** Baked sidecar written by tools/fetch-terrain.mjs. */
@@ -67,6 +69,7 @@ export class World implements WorldAPI {
   private props: Props;
   private spray: SnowSpray;
   private providers: LocationDataProvider[] = [];
+  private padProviders: TerrainPadProvider[] = [];
   private lastZone: string | null | undefined = undefined;
   private zoneTimer = 0;
 
@@ -89,6 +92,9 @@ export class World implements WorldAPI {
    * provider replaces baked data for the fields it returns.
    */
   addLocationDataProvider(fn: LocationDataProvider) { this.providers.push(fn); }
+
+  /** Register flattened terrain pads (e.g. lift stations) applied before the terrain mesh is built. */
+  addTerrainPadProvider(fn: TerrainPadProvider) { this.padProviders.push(fn); }
 
   /** Build full-detail terrain + trees around a point immediately (teleports). */
   warmup(x: number, z: number) {
@@ -158,6 +164,10 @@ export class World implements WorldAPI {
 
     this.location = loc;
     this.terrain = new Terrain(loc.size, res, data, loc);
+    for (const fn of this.padProviders) {
+      try { const pads = fn(loc); if (pads?.length) this.terrain.addPads(pads); }
+      catch (e) { console.error('[world] terrain pad provider failed', e); }
+    }
     state.locationId = id;
     saves.clearForLocation();
     this.env.setLocation(loc);

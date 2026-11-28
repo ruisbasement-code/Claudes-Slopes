@@ -86,6 +86,12 @@ export interface CarrierInfo {
   drop: number;
   /** Width of the carrier across the line (x), for terminal clearances. */
   width: number;
+  /** See-through window panes (gondolas), drawn with a transparent material. */
+  glass?: THREE.BufferGeometry;
+  /** Name plate on both long sides (gondolas). */
+  label?: { y: number; halfWidth: number; w: number; h: number };
+  /** Cabin floor (gondolas): where riders stand while stepping in and out. */
+  floorY?: number;
 }
 
 export const SEAT_PITCH = 0.62;
@@ -126,6 +132,11 @@ export function chairGeometry(seats: number, accent: number): CarrierInfo {
   return { geometry: mergeGeometries(parts)!, seats: seatPos, drop: H + 0.62, width: width + 0.2 };
 }
 
+/** Safety bar pivot (carrier space) and its raised / lowered angles. */
+export const BAR_PIVOT = new THREE.Vector3(0, -2.42, -0.5);
+export const BAR_DOWN = 0.24;
+export const BAR_UP = -1.65;
+
 /** The safety bar is a separate mesh so the ridden chair can animate it. Pivot at the hanger. */
 export function safetyBarGeometry(seats: number): THREE.BufferGeometry {
   const width = chairWidth(seats);
@@ -145,7 +156,7 @@ export function safetyBarGeometry(seats: number): THREE.BufferGeometry {
 
 export function gondolaGeometry(cap: number, accent: number): CarrierInfo {
   const big = cap > 12; // Peak 2 Peak style
-  const W = big ? 2.6 : 1.7, D = big ? 3.6 : 1.9, H = big ? 2.3 : 1.95;
+  const W = big ? 2.7 : 1.9, D = big ? 3.8 : 2.1, H = big ? 2.45 : 2.2;
   const hanger = big ? 3.2 : 2.6;
   const parts: THREE.BufferGeometry[] = [];
   // grip carriage + arm
@@ -153,37 +164,67 @@ export function gondolaGeometry(cap: number, accent: number): CarrierInfo {
   parts.push(rbox(0.36, 0.12, big ? 1.2 : 0.5, 0, 0.12, 0, accent, 0.05));
   parts.push(tube([[0, -0.25, 0], [0.0, -hanger * 0.5, 0], [0, -hanger - 0.1, 0]], 0.08, FRAME));
   const top = -hanger - 0.2;
-  // roof: soft white dome-ish cap
+  const floor = top - H;
+  // roof: soft white cap with the accent on top
   parts.push(rbox(W + 0.06, 0.3, D + 0.06, 0, top - 0.12, 0, LIGHT, 0.14));
   parts.push(rbox(W * 0.55, 0.14, D * 0.6, 0, top + 0.06, 0, accent, 0.06));
-  // window band
-  const winH = H * 0.48;
+  // window band frame: corner posts + mullions (the panes are a separate see-through mesh)
+  const winH = H * 0.46;
   const winY = top - 0.26 - winH / 2;
-  parts.push(rbox(W - 0.04, winH, D - 0.04, 0, winY, 0, GLASS, 0.12));
-  // rounded corner pillars + mid mullions
   for (const sx of [-1, 1]) for (const sz of [-1, 1])
-    parts.push(cyl(0.07, winH + 0.06, sx * (W / 2 - 0.08), winY, sz * (D / 2 - 0.08), accent));
-  for (const sx of [-1, 1]) parts.push(box(0.05, winH, 0.06, sx * (W / 2 - 0.01), winY, 0, accent));
-  // lower body: chunky and rounded, with a white stripe
+    parts.push(cyl(0.08, winH + 0.08, sx * (W / 2 - 0.08), winY, sz * (D / 2 - 0.08), accent));
+  for (const sx of [-1, 1]) parts.push(box(0.06, winH, 0.07, sx * (W / 2 - 0.02), winY, 0, accent));
+  for (const sz of [-1, 1]) parts.push(box(0.07, winH, 0.06, 0, winY, sz * (D / 2 - 0.02), accent));
+  // lower body as an open shell (walls + floor), so you can sit inside it
   const lowH = H - winH - 0.26;
-  const lowY = top - 0.26 - winH - lowH / 2;
-  parts.push(rbox(W, lowH, D, 0, lowY, 0, accent, 0.22));
-  parts.push(rbox(W + 0.02, 0.1, D + 0.02, 0, lowY + lowH / 2 - 0.12, 0, LIGHT, 0.05));
-  // little sliding-door seam on each long side
-  for (const sx of [-1, 1]) parts.push(box(0.03, lowH * 0.8, 0.03, sx * (W / 2 + 0.005), lowY, 0, GRIP));
-  // floor skid
-  parts.push(rbox(W * 0.8, 0.08, D * 0.8, 0, top - H, 0, GRIP, 0.04));
-  const seatY = top - H + 0.48;
+  const lowY = floor + lowH / 2;
+  const t = 0.08;
+  for (const sx of [-1, 1]) parts.push(rbox(t, lowH, D - 0.1, sx * (W / 2 - t / 2), lowY, 0, accent, 0.03));
+  for (const sz of [-1, 1]) parts.push(rbox(W - 0.1, lowH, t, 0, lowY, sz * (D / 2 - t / 2), accent, 0.03));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(cyl(0.1, lowH, sx * (W / 2 - 0.1), lowY, sz * (D / 2 - 0.1), accent));
+  parts.push(rbox(W, 0.1, D, 0, floor + 0.05, 0, GRIP, 0.04));
+  // white sill stripe all round
+  for (const sx of [-1, 1]) parts.push(box(0.04, 0.1, D - 0.1, sx * (W / 2 + 0.01), floor + lowH - 0.08, 0, LIGHT));
+  for (const sz of [-1, 1]) parts.push(box(W - 0.1, 0.1, 0.04, 0, floor + lowH - 0.08, sz * (D / 2 + 0.01), LIGHT));
+  // sliding doors on both long sides (seams + handles)
+  for (const sx of [-1, 1]) {
+    parts.push(box(0.03, H - 0.4, 0.03, sx * (W / 2 + 0.02), floor + (H - 0.4) / 2 + 0.1, 0, GRIP));
+    parts.push(box(0.04, 0.05, 0.24, sx * (W / 2 + 0.03), floor + lowH * 0.7, 0.2, LIGHT));
+  }
+  // ski racks on both ends with a couple of pairs of skis in them
+  const skiCols = [0xf2b84b, 0x7fa6e0, 0xf59a7a, 0x9a7fd1];
+  for (const sz of [-1, 1]) {
+    const z = sz * (D / 2 + 0.12);
+    parts.push(box(W * 0.8, 0.06, 0.12, 0, floor + 0.35, z, FRAME));
+    parts.push(box(W * 0.8, 0.06, 0.12, 0, floor + lowH + 0.3, z, FRAME));
+    for (let i = 0; i < 2; i++) {
+      const x = (i - 0.5) * W * 0.45;
+      const col = skiCols[(i + (sz > 0 ? 2 : 0)) % skiCols.length];
+      for (const o of [-0.05, 0.05]) parts.push(rbox(0.08, 1.6, 0.025, x + o, floor + 0.85, z + sz * 0.05, col, 0.01));
+    }
+  }
+  // cushioned benches against both ends, facing each other
+  const seatY = floor + 0.5;
+  for (const s of [-1, 1]) {
+    parts.push(rbox(W - 0.3, 0.12, 0.45, 0, seatY - 0.07, s * (D / 2 - 0.33), LIGHT, 0.05));
+    parts.push(rbox(W - 0.3, 0.5, 0.1, 0, seatY + 0.25, s * (D / 2 - 0.13), LIGHT, 0.04));
+  }
   const seatPos: THREE.Vector3[] = [];
-  const n = Math.min(cap, big ? 6 : 4);
+  const n = Math.min(cap, big ? 8 : 4);
+  const perRow = Math.ceil(n / 2);
   for (let i = 0; i < n; i++) {
     const side = i % 2 === 0 ? -1 : 1;
-    const row = Math.floor(i / 2) - (Math.ceil(n / 2) - 1) / 2;
-    seatPos.push(new THREE.Vector3(row * 0.6, seatY, side * (D / 2 - 0.35)));
+    const row = Math.floor(i / 2) - (perRow - 1) / 2;
+    const spacing = perRow > 1 ? Math.min(0.62, (W - 0.6) / (perRow - 1)) : 0;
+    seatPos.push(new THREE.Vector3(row * spacing, seatY, side * (D / 2 - 0.36)));
   }
-  // benches with cushions
-  for (const s of [-1, 1]) parts.push(rbox(W - 0.3, 0.1, 0.42, 0, seatY - 0.06, s * (D / 2 - 0.3), accent, 0.04));
-  return { geometry: mergeGeometries(parts)!, seats: seatPos, drop: hanger + H + 0.2, width: W };
+  // see-through window panes
+  const glass = paint(new RoundedBoxGeometry(W - 0.06, winH, D - 0.06, 2, 0.1).translate(0, winY, 0), GLASS);
+  return {
+    geometry: mergeGeometries(parts)!, seats: seatPos, drop: hanger + H + 0.2, width: W, glass,
+    label: { y: floor + lowH * 0.45, halfWidth: W / 2 + 0.03, w: Math.min(D * 0.7, 2.2), h: Math.min(D * 0.7, 2.2) / 4 },
+    floorY: floor + 0.1,
+  };
 }
 
 export function tbarGeometry(): CarrierInfo {

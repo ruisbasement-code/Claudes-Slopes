@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../../core/Context';
 import type { PlayerAnchor } from '../../core/types';
 import type { LiftLine, Stop } from './LiftLine';
-import { safetyBarGeometry } from './carrierGeometry';
+import { safetyBarGeometry, BAR_PIVOT, BAR_DOWN, BAR_UP } from './carrierGeometry';
 import type { ResortUI } from '../ResortUI';
 
 type Phase =
@@ -15,9 +15,6 @@ type Phase =
 
 const FF = 8;
 /** Safety bar pivots at the top of the backrest; lowered it rests just above the riders' laps. */
-const BAR_PIVOT_Y = -2.42;
-const BAR_DOWN = 0.24;
-const BAR_UP = -1.65;
 const m4 = new THREE.Matrix4();
 const v3 = new THREE.Vector3();
 const q = new THREE.Quaternion();
@@ -69,7 +66,8 @@ export class LiftRider {
     this.anchor.position.copy(st.player.position);
     this.anchor.heading = st.player.heading;
     this.anchor.pose = 'walk';
-    this.anchor.equipmentOn = lift.spec.kind !== 'gondola' && lift.spec.kind !== 'tram' ? true : st.player.mode !== 'walk';
+    // Skis stay on for chairs and T-bars; in a cabin they go in the outside rack.
+    this.anchor.equipmentOn = lift.spec.kind !== 'gondola' && lift.spec.kind !== 'tram';
     this.anchor.holding = null;
     this.anchor.pitch = 0; this.anchor.roll = 0;
     st.anchor = this.anchor;
@@ -126,7 +124,7 @@ export class LiftRider {
           const startS = ph.stop.s;
           const endS = lift.unloadS(ph.stop.dir);
           this.phase = { kind: 'riding', lift, stop: ph.stop, k: ph.k, seat: ph.seat, startS, endS, t: 0, boardBlend: 0, from: this.anchor.position.clone() };
-          if (lift.spec.kind === 'chair') this.spawnBar(lift);
+          if (lift.spec.kind === 'chair') this.spawnBar(lift, ph.k);
         }
       }
       if (input.justPressed('interact') || input.justPressed('back')) this.cancel();
@@ -136,7 +134,7 @@ export class LiftRider {
     if (ph.kind === 'riding') {
       ph.t += dt;
       const cabin = ph.lift.spec.kind === 'gondola' || ph.lift.spec.kind === 'tram';
-      ph.boardBlend = Math.min(1, ph.boardBlend + realDt / (cabin ? 1.1 : 0.4));
+      ph.boardBlend = Math.min(1, ph.boardBlend + realDt / (cabin ? 1.6 : 0.4));
       const lift = ph.lift;
       lift.carrierMatrix(ph.k, m4);
       const s = lift.carrierS(ph.k);
@@ -148,16 +146,24 @@ export class LiftRider {
       eul.setFromQuaternion(q, 'YXZ');
       const yaw = eul.y;
       if (tbar) target.y = this.ctx.world.terrain.heightAt(target.x, target.z);
-      // ease from the loading spot onto the seat
-      const b = ph.boardBlend, e = b * b * (3 - 2 * b);
-      this.anchor.position.lerpVectors(ph.from, target, e);
+      if (cabin && ph.boardBlend < 1) {
+        // step in through the door onto the cabin floor, then sit down on the bench
+        const fl = tmpT.set(seatLocal.x * 0.5, lift.carrier.floorY ?? seatLocal.y - 0.5, seatLocal.z * 0.25).applyMatrix4(m4);
+        const b = ph.boardBlend;
+        if (b < 0.7) { const k = b / 0.7, e = k * k * (3 - 2 * k); this.anchor.position.lerpVectors(ph.from, fl, e); }
+        else { const k = (b - 0.7) / 0.3, e = k * k * (3 - 2 * k); this.anchor.position.lerpVectors(fl, target, e); }
+      } else {
+        // ease from the loading spot onto the seat
+        const b = ph.boardBlend, e = b * b * (3 - 2 * b);
+        this.anchor.position.lerpVectors(ph.from, target, e);
+      }
       this.anchor.velocity.copy(this.anchor.position).sub(prev).divideScalar(Math.max(dt, 1e-4));
       let heading = yaw + Math.PI;
       if (lift.spec.kind === 'gondola' || lift.spec.kind === 'tram') heading = seatLocal.z > 0 ? yaw : yaw + Math.PI;
       this.anchor.heading = heading;
       this.anchor.pitch = eul.x;
       this.anchor.roll = eul.z;
-      this.anchor.pose = tbar ? 'tbar' : cabin && ph.boardBlend < 0.8 ? 'walk' : 'sit';
+      this.anchor.pose = tbar ? 'tbar' : cabin && ph.boardBlend < 0.7 ? 'walk' : 'sit';
       this.updateBar(lift, ph.k, s, ph.endS, realDt);
 
       // Time-lapse / skip on Tab
@@ -249,11 +255,21 @@ export class LiftRider {
     const from = this.anchor.position.clone();
     // stand-up point: under the seat, on the deck, a little forward
     const fwd = new THREE.Vector3(-Math.sin(this.anchor.heading), 0, -Math.cos(this.anchor.heading));
-    const p0 = from.clone().addScaledVector(fwd, walk ? 0.6 : 0.9);
-    p0.y = Math.max(ph.stop.deckY, this.ctx.world.terrain.heightAt(p0.x, p0.z));
-    // bezier control: carry on straight a few metres, then curve out to the side
-    const c = p0.clone().addScaledVector(fwd, walk ? 2 : 4.5);
+    const cabin = lift.spec.kind === 'gondola' || lift.spec.kind === 'tram';
     const exit = ph.stop.exit;
+    let p0: THREE.Vector3, c: THREE.Vector3;
+    if (cabin) {
+      // stand up into the aisle, then out through the side door towards the exit
+      lift.carrierMatrix(ph.k, m4);
+      p0 = new THREE.Vector3(0, lift.carrier.floorY ?? 0, 0).applyMatrix4(m4);
+      p0.y = Math.max(ph.stop.deckY, this.ctx.world.terrain.heightAt(p0.x, p0.z));
+      c = p0.clone().lerp(exit, 0.35);
+    } else {
+      p0 = from.clone().addScaledVector(fwd, walk ? 0.6 : 0.9);
+      p0.y = Math.max(ph.stop.deckY, this.ctx.world.terrain.heightAt(p0.x, p0.z));
+      // bezier control: carry on straight a few metres, then curve out to the side
+      c = p0.clone().addScaledVector(fwd, walk ? 2 : 4.5);
+    }
     const len = approxBezLen(p0, c, exit);
     const v0 = walk ? 1.6 : Math.max(1.8, Math.min(3, lift.carrierSpeed(ph.k)));
     this.phase = { kind: 'unloading', lift, stop: ph.stop, k: ph.k, from, fromHeading: this.anchor.heading, t: 0, p0, c, len, v0, walk, dist: 0 };
@@ -301,10 +317,14 @@ export class LiftRider {
 
   // ------------------------------------------------------------ safety bar
 
-  private spawnBar(lift: LiftLine) {
+  private barLift: LiftLine | null = null;
+
+  private spawnBar(lift: LiftLine, k: number) {
     this.removeBar();
     const geo = safetyBarGeometry(lift.spec.seats);
-    this.bar = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x8a9097, metalness: 0.7, roughness: 0.35 }));
+    this.bar = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x6b7894, metalness: 0, roughness: 0.7 }));
+    lift.riddenCarrier = k;
+    this.barLift = lift;
     this.bar.matrixAutoUpdate = false;
     this.bar.castShadow = true;
     this.ctx.world.groups.resort.add(this.bar);
@@ -318,7 +338,7 @@ export class LiftRider {
     this.barAngle += (want - this.barAngle) * Math.min(1, dt * 2.2);
     if (k >= 0) lift.carrierMatrix(k, m4);
     else if (ph.kind === 'unloading') { /* keep last matrix */ }
-    const pivot = new THREE.Matrix4().makeTranslation(0, BAR_PIVOT_Y, -0.5);
+    const pivot = new THREE.Matrix4().makeTranslation(BAR_PIVOT.x, BAR_PIVOT.y, BAR_PIVOT.z);
     const rot = new THREE.Matrix4().makeRotationX(this.barAngle);
     if (k >= 0) this.bar.matrix.copy(m4).multiply(pivot).multiply(rot);
     this.bar.matrixWorldNeedsUpdate = true;
@@ -326,6 +346,7 @@ export class LiftRider {
   }
 
   private removeBar() {
+    if (this.barLift) { this.barLift.riddenCarrier = -1; this.barLift = null; }
     if (!this.bar) return;
     this.bar.removeFromParent();
     this.bar.geometry.dispose();

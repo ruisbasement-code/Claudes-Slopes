@@ -22,6 +22,7 @@ export class Terrain implements TerrainQuery {
   private runCell = 64;
   private snowLine: number;
   detail = 1;
+  private pads: Array<TerrainPad & { y: number; ux: number; uz: number; r2: number }> = [];
 
   constructor(size: number, res: number, data: Float32Array, loc: LocationDef) {
     this.size = size;
@@ -49,7 +50,41 @@ export class Terrain implements TerrainQuery {
     return a + (b - a) * fx + (c - a) * fz + (a - b - c + e) * fx * fz;
   }
 
+  /**
+   * Flatten oriented rectangles (lift stations, building plots) to the ground
+   * height at their centre, blending smoothly back to the natural slope over
+   * `blend` metres. Writes into the DEM grid too, so baked normals, props and
+   * the coarse LODs agree. Call before the terrain mesh is built.
+   */
+  addPads(pads: TerrainPad[]) {
+    const r = this.res, c = this.cell;
+    for (const p of pads) {
+      const l = Math.hypot(p.dirX, p.dirZ) || 1;
+      const pad = { ...p, y: p.y ?? this.baseHeight(p.x, p.z), ux: p.dirX / l, uz: p.dirZ / l, r2: (Math.hypot(p.halfLength, p.halfWidth) + p.blend) ** 2 };
+      const R = Math.sqrt(pad.r2);
+      const i0 = Math.max(0, Math.floor((p.x - R + this.half) / c)), i1 = Math.min(r - 1, Math.ceil((p.x + R + this.half) / c));
+      const j0 = Math.max(0, Math.floor((p.z - R + this.half) / c)), j1 = Math.min(r - 1, Math.ceil((p.z + R + this.half) / c));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const w = padWeight(pad, i * c - this.half, j * c - this.half);
+        if (w > 0) this.data[j * r + i] += (pad.y - this.data[j * r + i]) * w;
+      }
+      this.pads.push(pad);
+    }
+  }
+
   heightAt(x: number, z: number): number {
+    let h = this.rawHeightAt(x, z);
+    for (let k = 0; k < this.pads.length; k++) {
+      const p = this.pads[k];
+      const dx = x - p.x, dz = z - p.z;
+      if (dx * dx + dz * dz > p.r2) continue;
+      const w = padWeight(p, x, z);
+      if (w > 0) h += (p.y - h) * w;
+    }
+    return h;
+  }
+
+  private rawHeightAt(x: number, z: number): number {
     let h = this.baseHeight(x, z);
     if (this.detail > 0) {
       // Soft rolls + small bumps. Smoothed out on groomed runs.
@@ -224,4 +259,26 @@ export function proceduralHeights(loc: LocationDef, res: number): Float32Array {
     out[j * res + i] = h;
   }
   return out;
+}
+
+/** A flattened, oriented rectangle of terrain (see Terrain.addPads). */
+export interface TerrainPad {
+  x: number; z: number;
+  /** Long axis direction (XZ). */
+  dirX: number; dirZ: number;
+  halfLength: number; halfWidth: number;
+  /** Metres over which the pad blends back into the slope. */
+  blend: number;
+  /** Pad height; defaults to the ground height at the centre. */
+  y?: number;
+}
+
+function padWeight(p: TerrainPad & { ux: number; uz: number }, x: number, z: number) {
+  const dx = x - p.x, dz = z - p.z;
+  const a = Math.abs(dx * p.ux + dz * p.uz) - p.halfLength;
+  const b = Math.abs(-dx * p.uz + dz * p.ux) - p.halfWidth;
+  const d = Math.hypot(Math.max(0, a), Math.max(0, b));
+  if (d >= p.blend) return 0;
+  const t = 1 - d / p.blend;
+  return t * t * (3 - 2 * t);
 }
