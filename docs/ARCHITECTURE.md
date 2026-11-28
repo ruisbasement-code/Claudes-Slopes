@@ -1,0 +1,159 @@
+# Claude's Slopes: architecture
+
+Web free-roam ski and snowboard game. Vite + TypeScript + Three.js. No backend.
+
+## Run it
+
+```
+npm install
+npm run dev        # http://localhost:5173  (?loc=everest picks a location, ?fly forces the fly cam)
+npm run build      # type check + production build into dist/
+```
+
+Deployed to GitHub Pages by `.github/workflows/deploy.yml` on every push to `main`.
+
+## Folder ownership
+
+Each parallel workstream owns one folder. Do not edit another team's folder; if you need
+something from it, add to the shared contract below (append-only) or ask in the project.
+
+| Folder | Owner | Contents |
+|---|---|---|
+| `src/core` | engine thread | Engine loop, event bus, game state, settings, input, save points. Shared contract. |
+| `src/world` | engine thread | Renderer, sky, lighting, post FX, terrain, locations, trees/rocks, run difficulty zones. |
+| `src/player` | player thread | Characters, customization data, ski/board/walk physics, tricks, ragdoll, cameras, checkpoints. |
+| `src/ui` | UI thread | Loading screen, menus, settings screens, HUD, fast-travel map, toasts. |
+| `src/resort` | resort thread | Lifts (ridable, time-lapse), lodges and interiors, meals. |
+| `public/terrain` | engine thread | Baked real-world heightmaps + OSM runs/lifts (`tools/fetch-terrain.mjs`). |
+| `public/<module>/` | that module | Static assets (models, images, audio) for each module, e.g. `public/ui/`, `public/player/`. |
+
+`src/main.ts` wires everything; each module exports `install(ctx: GameContext)`.
+
+## Coordinates and units
+
+- Metres. **Y up**, X east, Z south (Three.js default). Active location is centred on (0,0).
+- World Y is the real elevation above sea level (Everest summit is about y = 8849).
+- Heading (yaw) is radians, 0 = facing -Z (north), positive turns left (Three.js `rotation.y`).
+  Forward vector = `(-sin h, 0, -cos h)`.
+- `world.project(lat, lon, lat0, lon0)` turns lat/lon into world X/Z for a location.
+
+## GameContext (`src/core/Context.ts`)
+
+```ts
+interface GameContext {
+  engine: Engine;      // renderer, scene, camera, addSystem(), timeScale
+  world: WorldAPI;     // terrain + obstacles + locations
+  bus: EventBus;       // typed events, see src/core/EventBus.ts
+  state: GameState;    // mode, locationId, player snapshot, timeOfDay
+  settings: Settings;  // persisted graphics/controls/audio/character
+  saves: SaveService;  // checkpoints + safe spots
+  input: Input;        // action-based keyboard/mouse
+  uiRoot: HTMLElement; // overlay root for DOM UI
+}
+```
+
+### Engine (`src/core/Engine.ts`)
+
+- `engine.addSystem({ name, order, update(dt, time) })` adds a per-frame system, run in ascending `order`.
+  Bands: 0-99 core, 100-199 player/physics, 200-299 world, 300-399 resort, 400-499 camera, 900+ UI.
+- `engine.camera` is the single gameplay camera. **The player module owns its transform** (first and third person).
+  The world reads it for LOD, shadows and the sky.
+- `engine.timeScale` scales `dt` for every system (use for lift time-lapse; restore to 1 afterwards).
+- `engine.pipeline` is set by the world renderer (post-processing). Do not render yourself.
+
+### Game state (`src/core/GameState.ts`)
+
+`state.mode`: `boot | menu | loading | playing | paused | map | lift | lodge`. Change it with `state.setMode()`;
+this emits `mode:changed`. Gameplay systems should only simulate when mode is `playing` (or `lift` for lifts).
+
+`state.player` (`PlayerState`, written **only** by `src/player`, read by everyone):
+
+```ts
+position, velocity: Vector3; heading: number; speedKmh: number; grounded: boolean;
+mode: 'ski'|'snowboard'|'walk'|'air'|'ragdoll'|'lift'|'lodge';
+equipment: 'ski'|'snowboard'; cameraMode: 'first'|'third';
+impact: number;   // 0..1, drives the grey/red screen effect in post-processing
+altitude: number;
+```
+
+`state.timeOfDay` (hours, 0-24) drives the sun.
+
+### Events (`src/core/EventBus.ts`)
+
+Typed. Append new events to `GameEvents`, never rename. Current ones:
+`mode:changed`, `location:loading`, `location:loaded`, `settings:changed`, `checkpoint:set`,
+`checkpoint:teleport`, `player:reset`, `player:teleport` (fast travel: the player module moves the rider),
+`player:impact`, `player:trick`, `zone:entered` (emitted by the world when the run/difficulty under the
+player changes), `ui:toast`, `ui:open`, `lift:board`, `lift:exit`, `lodge:enter`, `lodge:exit`.
+
+### Settings (`src/core/Settings.ts`)
+
+`settings.data.graphics` `{ quality, shadows, viewDistance, resolutionScale, postFX, fov, vegetationDensity }`,
+`settings.data.controls` `{ mouseSensitivity, invertY, keys }`, `settings.data.audio`, `settings.data.character`
+(free-form, owned by the player module). Change with `settings.set('graphics.quality', 'low')`; it persists to
+localStorage and emits `settings:changed` with the path. The world renderer reacts to graphics changes.
+
+Default keys (`DEFAULT_KEYS`): WASD move/carve, Space jump (hold to charge), Shift crouch/tuck, C camera,
+F set checkpoint, R go to checkpoint, Backspace reset to last safe spot, M map, E interact, T skis on/off,
+Esc pause, Tab skip / time-lapse.
+
+### Input (`src/core/Input.ts`)
+
+`input.held('jump')`, `input.justPressed('checkpoint')`, `input.justReleased('jump')`, `input.heldFor('jump')`
+(seconds), `input.mouseDX/mouseDY` (pointer-locked deltas this frame), `input.wheel`. Accepts action names or raw
+`KeyboardEvent.code`. Pointer lock is requested by the player module.
+
+### Save points (`src/core/SaveService.ts`)
+
+- `saves.setCheckpoint(pos, heading)`: player-set checkpoint (key F). Emits `checkpoint:set`.
+- `saves.latestCheckpoint()`: newest checkpoint in this location.
+- `saves.recordSafeSpot(pos, heading, minIntervalSec = 3)`: the player module calls this while the rider is
+  grounded, in control and not on dangerous terrain. Rate-limited internally.
+- `saves.latestSafeSpot(skip = 0)`: "Reset player" target.
+
+## World API (`src/world/WorldAPI.ts`)
+
+```ts
+world.terrain: TerrainQuery
+  size, minHeight, maxHeight
+  heightAt(x, z)                 // metres, same surface as the rendered mesh
+  normalAt(x, z, out?)           // unit normal
+  slopeAt(x, z)                  // degrees
+  surfaceAt(x, z)                // 'groomed'|'powder'|'ice'|'packed'|'rock'|...
+  difficultyAt(x, z)             // 'green'|'blue'|'black'|'double-black'|'terrain-park'
+  runAt(x, z)                    // RunDef | null (named piste under the point)
+  inBounds(x, z, margin?)
+  raycast(origin, dir, maxDist?) // distance or null
+
+world.obstacles: ObstacleQuery
+  nearby(x, z, r, out?) -> Obstacle[]   // { kind: 'tree'|'rock'|'building'|'pylon', x,y,z, radius, height }
+  add(obstacle)                         // resort adds buildings / lift pylons
+
+world.location: LocationDef     // id, name, lat/lon, size, spawns, runs, lifts, lodges, treeLine, snowLine
+world.locations                 // all LocationDefs (menus / map)
+world.loadLocation(id, onProgress?) : Promise<void>   // sets mode 'loading'; caller sets 'playing' after
+world.spawnPosition(spawnId?)   // { x, y, z, heading } on the ground, facing downhill
+world.groups.{terrain, props, resort, persistent}  // scene groups; all but persistent cleared on location change
+world.sunDirection              // Vector3 towards the sun
+```
+
+Difficulty off-piste comes from slope: under 14 deg green, under 24 blue, under 34 black, else double black.
+On a named run the run's real rating wins.
+
+### Locations
+
+`whistler`, `stevens` (resorts with real OSM runs and lifts), `everest`, `chamonix`, `zermatt`, `niseko`.
+Each has named spawns (`spawns[]`, with `fastTravel: true`) for the fast-travel map.
+`location.lifts[]` (`LiftDef`: id, name, type, path of world X/Z from bottom to top) and `location.lodges[]` are
+filled from OpenStreetMap at load time; the resort module turns them into ridable lifts.
+
+## Rendering
+
+The world module owns `engine.pipeline` (post-processing). It reads `state.player.impact` to desaturate and
+redden the screen, and `state.player.cameraMode`/`mode` for effects such as speed lines. Other modules only add
+objects to the scene (use `castShadow`/`receiveShadow`), never call `renderer.render`.
+
+## Data credits
+
+Elevation: AWS Terrain Tiles (Mapzen terrarium; SRTM, GMTED, ETOPO1, NRCan CDEM, USGS NED and others).
+Runs and lifts: © OpenStreetMap contributors, ODbL.
