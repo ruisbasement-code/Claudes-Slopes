@@ -179,11 +179,9 @@ Runs and lifts: © OpenStreetMap contributors, ODbL.
   `checkpoint:teleport`; another location calls `world.loadLocation(id)` then `player:teleport` to the chosen spawn.
 - Other modules: `bus.emit('ui:toast', { text })`, `bus.emit('ui:open', { panel })`. The HUD already toasts on
   `checkpoint:set`, `checkpoint:teleport`, `player:reset`, pops `player:trick`, and shows a skip hint on `lift:board`.
-- Character customization writes `settings.set('character.<key>', value)` with keys `body` ('a' athletic | 'b' slim),
-  `skinTone`, `hairColor`, `jacketColor`, `pantsColor`, `helmetColor`, `goggleColor`, `gloveColor`, `gearColor`
-  (hex strings) and `equipment` ('ski' | 'snowboard'). Defaults: `CHARACTER_DEFAULTS` in
-  `src/ui/screens/CustomizeScreen.ts`. The player module can show a live 3D model in that screen with
-  `registerCharacterPreview((container) => dispose)` from `src/ui`.
+- The Customize screen is built from `CUSTOMIZATION_SCHEMA` / `CHARACTER_PRESETS` in `src/player/customization.ts`
+  (grouped into tabs by `group`) and writes through `setCharacterConfig()`. New schema fields show up automatically.
+  The player module shows a live 3D model there via `registerCharacterPreview((container) => dispose)` from `src/ui`.
 - UI-only prefs live in `settings.data.ui`: `units` ('metric' | 'imperial'), `hudVisible`, `showFps`.
 
 ## Player module (`src/player`)
