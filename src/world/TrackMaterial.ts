@@ -12,18 +12,28 @@ import * as THREE from 'three';
  * - `aBorn`  time the point was laid down; ages out over `uLife` seconds.
  *            Tracks that never fade use a huge `aBorn`.
  */
-export function createTrackMaterial(opts: { life: number; far: number }): THREE.ShaderMaterial {
+export function createTrackMaterial(opts: { life: number; far: number; widen?: boolean }): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
+    // Track quads are built from left/right edges in either winding; draw both
+    // faces so none get back-face culled (that hid every track before).
+    side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor,
-    uniforms: { uTime: { value: 0 }, uLife: { value: opts.life }, uFar: { value: opts.far } },
+    // WIDEN: far away a 10 cm line is thinner than a pixel and vanishes, so
+    // grow it to about a pixel wide (and lighten it to match) with distance.
+    // Needs aAcross = (sideways x * sign, half width, sideways z * sign).
+    defines: opts.widen ? { WIDEN: '' } : {},
+    uniforms: { uTime: { value: 0 }, uLife: { value: opts.life }, uFar: { value: opts.far }, uPix: { value: 0.002 } },
     vertexShader: /* glsl */ `
       attribute float aBorn;
       attribute float aDepth;
       attribute float aSide;
       attribute float aSkid;
-      uniform float uTime, uLife;
+      uniform float uTime, uLife, uPix;
+      #ifdef WIDEN
+      attribute vec3 aAcross;
+      #endif
       varying float vFade;
       varying float vSide;
       varying float vSkid;
@@ -33,7 +43,14 @@ export function createTrackMaterial(opts: { life: number; far: number }): THREE.
         vFade = aDepth * (1.0 - smoothstep(uLife * 0.4, uLife, age));
         vSide = aSide;
         vSkid = aSkid;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vec3 p = position;
+        #ifdef WIDEN
+        float d0 = length((modelViewMatrix * vec4(p, 1.0)).xyz);
+        float want = max(aAcross.y, d0 * uPix * 0.8);
+        p.xz += aAcross.xz * (want - aAcross.y);
+        vFade *= pow(aAcross.y / want, 0.55);
+        #endif
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vDist = -mv.z;
         gl_Position = projectionMatrix * mv;
       }`,
@@ -51,7 +68,8 @@ export function createTrackMaterial(opts: { life: number; far: number }): THREE.
         float smear = (1.0 - smoothstep(0.6, 1.0, x)) * (0.55 + 0.12 * sin(vSide * 40.0));
         float prof = mix(groove, smear, vSkid);
         float a = prof * vFade * (1.0 - smoothstep(uFar * 0.45, uFar, vDist));
-        vec3 tint = mix(vec3(0.58, 0.66, 0.88), vec3(0.74, 0.80, 0.94), vSkid);
+        // Strong enough to read from the chase camera, still soft and blue, not grey.
+        vec3 tint = mix(vec3(0.42, 0.52, 0.84), vec3(0.64, 0.72, 0.92), vSkid);
         gl_FragColor = vec4(mix(vec3(1.0), tint, clamp(a, 0.0, 1.0)), 1.0);
       }`,
   });
