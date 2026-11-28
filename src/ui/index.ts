@@ -158,6 +158,7 @@ class UIController {
       toSpawn: (id) => this.travel(this.ctx.state.locationId, id),
       toCheckpoint: (cp) => this.toCheckpoint(cp),
       toLocation: (loc, spawn) => this.travel(loc, spawn),
+      toPoint: (x, z, heading, label) => this.toPoint(x, z, heading, label),
     }, view);
   }
 
@@ -245,6 +246,21 @@ class UIController {
     } finally {
       this.busy = false;
     }
+  }
+
+  /** Map "drop in" for runs and lifts: teleport to a spot on the active location. */
+  private async toPoint(x: number, z: number, heading: number, label: string) {
+    if (this.busy) return;
+    this.busy = true;
+    const { bus, world } = this.ctx;
+    await this.fadeTo(true, label);
+    await this.closeAll(true);
+    bus.emit('player:teleport', { x, y: world.terrain.heightAt(x, z), z, heading });
+    this.baseMode = 'playing';
+    this.ctx.state.setMode('playing');
+    await wait(250);
+    await this.fadeTo(false);
+    this.busy = false;
   }
 
   private async toCheckpoint(cp: CheckpointData) {

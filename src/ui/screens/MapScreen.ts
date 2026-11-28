@@ -3,11 +3,10 @@ import { ICONS } from '../art';
 import { panel } from './Panel';
 import type { GameContext } from '../../core/Context';
 import type { LocationDef } from '../../world/WorldAPI';
-import type { CheckpointData } from '../../core/types';
+import type { CheckpointData, LiftDef } from '../../core/types';
+import { TrailMap, selectionFacts, type MapSelection } from '../map/TrailMap';
+import { DIFFICULTY_INFO, DIFFICULTY_NAMES } from '../difficulty';
 
-const DIFF_COLORS: Record<string, string> = {
-  green: '#2bb24c', blue: '#3a86ff', black: '#111', 'double-black': '#111', 'terrain-park': '#ff8a00',
-};
 
 export interface MapActions {
   close(): void;
@@ -15,18 +14,18 @@ export interface MapActions {
   toSpawn(spawnId: string): void;
   toCheckpoint(cp: CheckpointData): void;
   toLocation(locationId: string, spawnId?: string): void;
+  /** Teleport to a world X/Z on the active location (e.g. the top of a run). */
+  toPoint(x: number, z: number, heading: number, label: string): void;
 }
 
-/** Fast-travel map. "Mountain" tab: hillshaded local map; "World" tab: all locations. */
+/** Fast-travel map. "Mountain" tab: zoomable trail map; "World" tab: all locations. */
 export class MapScreen {
   el: HTMLElement;
   private mapArea: HTMLElement;
   private side: HTMLElement;
   private headTabs: HTMLElement;
   private view: 'local' | 'world';
-  private playerDot: HTMLElement | null = null;
-  private raf = 0;
-  private static shadeCache = new Map<string, string>();
+  private trail: TrailMap | null = null;
 
   constructor(private ctx: GameContext, private act: MapActions, startView: 'local' | 'world' = 'local') {
     this.view = ctx.state.locationId ? startView : 'world';
@@ -42,7 +41,7 @@ export class MapScreen {
     this.render(this.view);
   }
 
-  dispose() { cancelAnimationFrame(this.raf); }
+  dispose() { this.trail?.dispose(); this.trail = null; }
 
   private render(v: 'local' | 'world') {
     if (v === 'local' && !this.ctx.state.locationId) v = 'world';
@@ -53,8 +52,8 @@ export class MapScreen {
       b.style.background = on ? '#eaf2ff' : '';
       b.style.color = on ? '#0b1322' : '';
     });
-    cancelAnimationFrame(this.raf);
-    this.playerDot = null;
+    this.trail?.dispose();
+    this.trail = null;
     if (v === 'local') this.renderLocal(); else this.renderWorld();
   }
 
@@ -63,51 +62,46 @@ export class MapScreen {
   private renderLocal() {
     const { world, saves, state } = this.ctx;
     const loc = world.location;
-    const size = world.terrain.size || loc.size;
-    const toPct = (x: number, z: number) => ({ left: (x / size + 0.5) * 100 + '%', top: (z / size + 0.5) * 100 + '%' });
-
-    const square = h('div', { style: { position: 'absolute', aspectRatio: '1', height: '100%', maxWidth: '100%', left: '50%', top: '50%', transform: 'translate(-50%,-50%)' } });
-    const img = h('img', { src: this.hillshade(loc), alt: '', style: { position: 'absolute', inset: '0', width: '100%', height: '100%', borderRadius: '4px' } });
-    square.append(img, this.overlaySvg(loc, size));
-
-    for (const sp of loc.spawns.filter((s) => s.fastTravel !== false)) {
-      const pin = h('button.cs-map-pin', { type: 'button', style: toPct(sp.x, sp.z), onclick: () => this.act.toSpawn(sp.id) },
-        h('span', null, sp.name), h('i'));
-      if (sp.z > 0.3 * size) pin.classList.add('is-below');
-      square.append(pin);
-    }
-    for (const lo of loc.lodges) {
-      const pin = h('div.cs-map-pin', { style: toPct(lo.x, lo.z), title: lo.name },
-        h('i', { style: { background: '#e2483d', borderRadius: '3px', transform: 'scale(.7)', boxShadow: '0 0 0 3px rgba(255,255,255,.5)' } }));
-      square.append(pin);
-    }
-    for (const cp of saves.listCheckpoints()) {
-      const pin = h('button.cs-map-pin', { type: 'button', style: toPct(cp.position[0], cp.position[2]), onclick: () => this.act.toCheckpoint(cp) },
-        h('i', { style: { background: '#ffb36b', transform: 'scale(.8)' } }));
-      pin.title = 'Checkpoint';
-      square.append(pin);
-    }
-    // Live player arrow.
-    this.playerDot = h('div', {
-      style: { position: 'absolute', width: '18px', height: '18px', margin: '-9px 0 0 -9px', pointerEvents: 'none', filter: 'drop-shadow(0 0 6px rgba(127,183,255,.9))' },
-      html: '<svg viewBox="0 0 20 20" width="18" height="18"><path d="M10 1 L17 18 L10 14 L3 18Z" fill="#fff" stroke="#1f6feb" stroke-width="1.5"/></svg>',
+    const tmap = new TrailMap(this.ctx, {
+      spawn: (sp) => this.act.toSpawn(sp.id),
+      checkpoint: (cp) => this.act.toCheckpoint(cp),
+      select: (sel) => showSel(sel),
     });
-    square.append(this.playerDot);
-    const tick = () => {
-      const p = state.player.position;
-      Object.assign(this.playerDot!.style, toPct(p.x, p.z));
-      // heading 0 = north (up on map), positive = left turn (counter-clockwise).
-      this.playerDot!.style.transform = `rotate(${-state.player.heading}rad)`;
-      this.raf = requestAnimationFrame(tick);
-    };
-    tick();
-
-    this.mapArea.replaceChildren(square, this.legend());
+    this.trail = tmap;
+    this.mapArea.replaceChildren(tmap.el);
     this.mapArea.style.animation = 'cs-page-in .4s var(--ease)';
 
-    // Side panel: location info + checkpoints + spots.
+    // Side panel: selected run/lift, fast travel, checkpoints.
+    const selBox = h('div');
+    const showSel = (sel: MapSelection) => {
+      selBox.replaceChildren();
+      if (!sel) return;
+      const f = selectionFacts(this.ctx, sel);
+      const km = f.length >= 1000 ? (f.length / 1000).toFixed(1) + ' km' : Math.round(f.length / 10) * 10 + ' m';
+      const name = sel.kind === 'run' ? sel.run.name : sel.lift.name;
+      const sub = sel.kind === 'run'
+        ? `${DIFFICULTY_NAMES[sel.run.difficulty] ?? sel.run.difficulty}${sel.run.groomed ? ' · groomed' : sel.run.groomed === false ? ' · ungroomed' : ''}`
+        : `${liftLabel(sel.lift)}${sel.lift.seats ? ` · ${sel.lift.seats} seats` : ''}`;
+      const icon = sel.kind === 'run' ? DIFFICULTY_INFO[sel.run.difficulty]?.svg ?? '' : ICONS.lift;
+      const rideMin = sel.kind === 'lift' && sel.lift.speed ? Math.max(1, Math.round(f.length / sel.lift.speed / 60)) : 0;
+      const [tx, tz] = f.top;
+      const [bx, bz] = f.bottom;
+      selBox.append(h('div.cs-map-sel', null,
+        h('div.cs-map-sel-head', null, h('span.cs-map-sel-ic', { html: icon }), h('div', null, h('h4', null, name), h('small', null, sub))),
+        h('div.cs-stats', null,
+          h('div', null, h('b', null, km), 'Length'),
+          h('div', null, h('b', null, Math.round(f.vertical) + ' m'), 'Vertical'),
+          rideMin ? h('div', null, h('b', null, rideMin + ' min'), 'Ride') : h('div', null, h('b', null, Math.round(f.topY) + ' m'), 'Top')),
+        h('div.cs-actions', { style: { justifyContent: 'flex-start', marginTop: '12px' } },
+          sel.kind === 'run'
+            ? h('button.cs-btn.is-primary', { type: 'button', onclick: () => this.act.toPoint(tx, tz, world.downhillHeading(tx, tz), name) }, 'Drop in at the top')
+            : h('button.cs-btn.is-primary', { type: 'button', onclick: () => this.act.toPoint(bx + (bx - tx) * 0.02, bz + (bz - tz) * 0.02, Math.atan2(-(tx - bx), -(tz - bz)), name) }, 'Go to the lift'),
+          h('button.cs-btn', { type: 'button', onclick: () => tmap.setSelected(sel, true) }, 'Show'))));
+    };
+
     const cps = saves.listCheckpoints().slice().reverse();
     const list = h('div.cs-cp-list');
+    list.append(selBox);
     list.append(h('div.cs-group-title', { style: { margin: '10px 12px 6px' } }, 'Fast travel'));
     for (const sp of loc.spawns.filter((s) => s.fastTravel !== false)) {
       list.append(h('button.cs-cp', { type: 'button', onclick: () => this.act.toSpawn(sp.id) },
@@ -126,92 +120,6 @@ export class MapScreen {
         h('div', null, `Checkpoint ${cps.length - i}`, h('small', null, `${Math.round(cp.position[1])} m · ${ago ? ago + ' min ago' : 'just now'}`))));
     });
     this.side.replaceChildren(this.detail(loc, false), list);
-  }
-
-  private legend(): HTMLElement {
-    const item = (c: string, label: string, shape = '50%') =>
-      h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } },
-        h('i', { style: { width: '10px', height: '10px', background: c, borderRadius: shape, border: '1px solid rgba(255,255,255,.6)' } }), label);
-    return h('div', {
-      style: { position: 'absolute', left: '14px', bottom: '12px', display: 'flex', gap: '14px', fontSize: '11.5px', color: 'var(--ink-dim)', padding: '7px 12px', borderRadius: '10px', background: 'rgba(8,14,24,.7)' },
-    }, item('#2bb24c', 'Green'), item('#3a86ff', 'Blue', '2px'), item('#111', 'Black', '1px'), item('#ff8a00', 'Park', '3px'), item('#ffb36b', 'Checkpoint'), item('#e2483d', 'Lodge', '3px'));
-  }
-
-  private overlaySvg(loc: LocationDef, size: number): Element {
-    const n = (v: number) => ((v / size + 0.5) * 1000).toFixed(1);
-    let body = '';
-    for (const r of loc.runs) {
-      if (r.path.length < 2) continue;
-      const d = 'M' + r.path.map(([x, z]) => `${n(x)} ${n(z)}`).join(' L');
-      const c = DIFF_COLORS[r.difficulty] ?? '#fff';
-      body += `<path d="${d}" stroke="${c}" stroke-width="${r.difficulty === 'double-black' ? 3.4 : 2.6}" ${r.difficulty === 'double-black' ? 'stroke-dasharray="6 3"' : ''} fill="none" stroke-linecap="round" stroke-linejoin="round" opacity=".9"/>`;
-    }
-    for (const l of loc.lifts) {
-      if (l.path.length < 2) continue;
-      const d = 'M' + l.path.map(([x, z]) => `${n(x)} ${n(z)}`).join(' L');
-      body += `<path d="${d}" stroke="#fff" stroke-width="1.4" fill="none" opacity=".95"/>`;
-      const [x1, z1] = l.path[l.path.length - 1];
-      body += `<circle cx="${n(x1)}" cy="${n(z1)}" r="2.6" fill="#fff"/>`;
-    }
-    const wrap = document.createElement('div');
-    wrap.innerHTML = `<svg viewBox="0 0 1000 1000" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">${body}</svg>`;
-    return wrap.firstElementChild!;
-  }
-
-  /** Hillshaded relief of the active terrain, cached per location. */
-  private hillshade(loc: LocationDef): string {
-    const cached = MapScreen.shadeCache.get(loc.id);
-    if (cached) return cached;
-    const t = this.ctx.world.terrain;
-    const N = 320;
-    const size = t.size || loc.size;
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = N;
-    const g = cv.getContext('2d')!;
-    const im = g.createImageData(N, N);
-    const H = new Float32Array(N * N);
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      H[j * N + i] = t.heightAt(((i + 0.5) / N - 0.5) * size, ((j + 0.5) / N - 0.5) * size);
-    }
-    const cell = size / N;
-    const lo = t.minHeight, hi = Math.max(t.maxHeight, lo + 1);
-    // Light from the north-west.
-    const L = [-0.6, 0.55, -0.58];
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-      const hL = H[j * N + Math.max(0, i - 1)], hR = H[j * N + Math.min(N - 1, i + 1)];
-      const hU = H[Math.max(0, j - 1) * N + i], hD = H[Math.min(N - 1, j + 1) * N + i];
-      const nx = (hL - hR) / (2 * cell), nz = (hU - hD) / (2 * cell);
-      const len = Math.hypot(nx, 1, nz);
-      let shade = (nx * L[0] + 1 * L[1] + nz * L[2]) / len;
-      shade = Math.max(0, Math.min(1, 0.35 + shade * 0.8));
-      const hgt = H[j * N + i];
-      const e = (hgt - lo) / (hi - lo);
-      const snow = hgt > loc.snowLine ? 1 : Math.max(0, 1 - (loc.snowLine - hgt) / 400);
-      const forest = hgt < loc.treeLine && hgt < loc.snowLine + 600 ? 0.35 : 0;
-      // Snow = cool white; below snow line = muted green/brown.
-      const base = [
-        snow * 232 + (1 - snow) * 92,
-        snow * 238 + (1 - snow) * (108 + forest * 20),
-        snow * 246 + (1 - snow) * 88,
-      ];
-      const tint = 0.85 + e * 0.15;
-      const k = (j * N + i) * 4;
-      im.data[k] = base[0] * shade * tint;
-      im.data[k + 1] = base[1] * shade * tint;
-      im.data[k + 2] = Math.min(255, base[2] * shade * tint + 18 * (1 - shade));
-      im.data[k + 3] = 255;
-    }
-    g.putImageData(im, 0, 0);
-    // Contour lines every 100 m.
-    g.globalAlpha = 0.18;
-    g.fillStyle = '#20324d';
-    for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
-      const a = Math.floor(H[j * N + i] / 100), b = Math.floor(H[j * N + i + 1] / 100), c = Math.floor(H[(j + 1) * N + i] / 100);
-      if (a !== b || a !== c) g.fillRect(i, j, 1, 1);
-    }
-    const url = cv.toDataURL('image/png');
-    MapScreen.shadeCache.set(loc.id, url);
-    return url;
   }
 
   /* -------------------- World map -------------------- */
@@ -291,4 +199,8 @@ export class MapScreen {
 
 function kindLabel(k?: string) {
   return ({ peak: 'Summit', base: 'Base area', lodge: 'Lodge', lift: 'Lift', viewpoint: 'Viewpoint' } as Record<string, string>)[k ?? ''] ?? 'Spot';
+}
+
+function liftLabel(l: LiftDef) {
+  return ({ gondola: 'Gondola', tram: 'Tram', chair: 'Chairlift', tbar: 'T-bar' } as Record<string, string>)[l.type] ?? 'Lift';
 }
