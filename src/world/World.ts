@@ -12,6 +12,7 @@ import { TerrainRenderer } from './TerrainRenderer';
 import { Environment } from './Environment';
 import { Props } from './Props';
 import { PostFX } from './PostFX';
+import { buildRunMarkers } from './RunMarkers';
 
 /** Supplies runs/lifts/lodges for a location (world-space). Registered by other modules, e.g. src/resort. */
 export type LocationDataProvider = (loc: LocationDef) => Partial<Pick<LocationDef, 'runs' | 'lifts' | 'lodges'>> | null | undefined;
@@ -160,6 +161,7 @@ export class World implements WorldAPI {
     prog(0.5);
     await this.terrainRenderer.build((p) => prog(0.5 + p * 0.3));
     await this.props.build((p) => prog(0.8 + p * 0.19));
+    this.groups.props.add(buildRunMarkers(this));
     const sp = this.spawnPosition();
     this.warmup(sp.x, sp.z);
     this.lastZone = undefined;
