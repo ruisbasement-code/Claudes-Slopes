@@ -237,7 +237,8 @@
 .cs-prompt { position: absolute; left: 50%; bottom: 120px; transform: translate(-50%, 8px); display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 12px; background: var(--glass); border: 1px solid var(--line); font-size: 13.5px; opacity: 0; transition: opacity 0.3s var(--ease), transform 0.3s var(--ease); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .cs-prompt.is-on { opacity: 1; transform: translate(-50%, 0); }
 .cs-kbd { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 6px; background: #eaf2ff; color: #0b1322; font-size: 12px; font-weight: 700; }
-.cs-toasts { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.cs-ui.is-lift .cs-toasts { top: 96px; }
+.cs-toasts { position: absolute; left: 50%; top: 22px; transition: top 0.4s var(--ease); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .cs-toast { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-radius: 12px; background: var(--glass-strong); border: 1px solid var(--line); font-size: 13.5px; animation: cs-toast-in 0.45s var(--ease); box-shadow: 0 10px 30px rgba(0,0,0,.3); }
 .cs-toast.is-out { animation: cs-toast-out 0.35s var(--ease-in) forwards; }
 .cs-toast svg { color: var(--accent-2); }

@@ -76,6 +76,11 @@ export class MapScreen {
       if (sp.z > 0.3 * size) pin.classList.add('is-below');
       square.append(pin);
     }
+    for (const lo of loc.lodges) {
+      const pin = h('div.cs-map-pin', { style: toPct(lo.x, lo.z), title: lo.name },
+        h('i', { style: { background: '#e2483d', borderRadius: '3px', transform: 'scale(.7)', boxShadow: '0 0 0 3px rgba(255,255,255,.5)' } }));
+      square.append(pin);
+    }
     for (const cp of saves.listCheckpoints()) {
       const pin = h('button.cs-map-pin', { type: 'button', style: toPct(cp.position[0], cp.position[2]), onclick: () => this.act.toCheckpoint(cp) },
         h('i', { style: { background: '#ffb36b', transform: 'scale(.8)' } }));
@@ -129,7 +134,7 @@ export class MapScreen {
         h('i', { style: { width: '10px', height: '10px', background: c, borderRadius: shape, border: '1px solid rgba(255,255,255,.6)' } }), label);
     return h('div', {
       style: { position: 'absolute', left: '14px', bottom: '12px', display: 'flex', gap: '14px', fontSize: '11.5px', color: 'var(--ink-dim)', padding: '7px 12px', borderRadius: '10px', background: 'rgba(8,14,24,.7)' },
-    }, item('#2bb24c', 'Green'), item('#3a86ff', 'Blue', '2px'), item('#111', 'Black', '1px'), item('#ff8a00', 'Park', '3px'), item('#ffb36b', 'Checkpoint'));
+    }, item('#2bb24c', 'Green'), item('#3a86ff', 'Blue', '2px'), item('#111', 'Black', '1px'), item('#ff8a00', 'Park', '3px'), item('#ffb36b', 'Checkpoint'), item('#e2483d', 'Lodge', '3px'));
   }
 
   private overlaySvg(loc: LocationDef, size: number): Element {

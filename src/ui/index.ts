@@ -27,6 +27,7 @@ let previewFactory: PreviewFactory | null = null;
 /** Player module: mount a live character preview into the Customize screen. Return a dispose fn. */
 export function registerCharacterPreview(fn: PreviewFactory) { previewFactory = fn; }
 
+const RIDE_MODES: GameMode[] = ['playing', 'lift', 'lodge'];
 const LAST_LOC_KEY = 'claudes-slopes.lastLocation';
 
 interface Screen { el: HTMLElement; dispose?(): void; }
@@ -163,7 +164,7 @@ class UIController {
   /* ------------------------- Actions ------------------------- */
 
   private openPause() {
-    if (this.ctx.state.mode !== 'playing' && this.ctx.state.mode !== 'lift') return;
+    if (!RIDE_MODES.includes(this.ctx.state.mode)) return;
     this.baseMode = this.ctx.state.mode;
     document.exitPointerLock?.();
     this.push(this.pauseMenu(), 'paused');
@@ -171,7 +172,7 @@ class UIController {
 
   private openMap() {
     const m = this.ctx.state.mode;
-    if (m !== 'playing' && m !== 'lift' && m !== 'paused') return;
+    if (!RIDE_MODES.includes(m) && m !== 'paused') return;
     if (m !== 'paused') this.baseMode = m;
     document.exitPointerLock?.();
     this.push(this.mapScreen('local'), 'map');
@@ -197,7 +198,7 @@ class UIController {
 
   private async resume() {
     await this.closeAll();
-    this.ctx.state.setMode(this.baseMode === 'lift' ? 'lift' : 'playing');
+    this.ctx.state.setMode(this.resumeMode());
   }
 
   private async quitToMenu() {
@@ -299,7 +300,7 @@ class UIController {
       prev.screen.el.classList.add('is-in');
       this.ctx.state.setMode(prev.mode);
     } else {
-      this.ctx.state.setMode(this.baseMode === 'lift' ? 'lift' : 'playing');
+      this.ctx.state.setMode(this.resumeMode());
     }
     await hiding;
     this.syncHud();
@@ -322,8 +323,15 @@ class UIController {
     await wait(on ? 600 : 400);
   }
 
+  /** Mode to return to after closing overlays: lift / lodge keep the rider anchored. */
+  private resumeMode(): GameMode {
+    return this.baseMode === 'lift' || this.baseMode === 'lodge' ? this.baseMode : 'playing';
+  }
+
   private syncHud() {
     const m = this.ctx.state.mode;
+    // Resort draws a ride bar at top centre during lifts; drop toasts below it.
+    this.root.classList.toggle('is-lift', m === 'lift');
     const ui = (this.ctx.settings.data as any).ui ?? {};
     this.hud.setVisible(ui.hudVisible !== false && (m === 'playing' || m === 'lift') && this.stack.length === 0);
   }
@@ -338,7 +346,7 @@ class UIController {
       // Screens with their own Esc handling (settings) stop propagation in capture phase.
       if (this.stack.length) {
         if (m !== 'menu' || this.stack.length > 1) { e.preventDefault(); this.pop(); }
-      } else if (m === 'playing' || m === 'lift') {
+      } else if (RIDE_MODES.includes(m)) {
         e.preventDefault();
         this.openPause();
       }
