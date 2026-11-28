@@ -93,8 +93,18 @@ export class SettingsScreen {
         page.append(row(ACTION_LABELS[a] ?? a, btn));
       }
     }
-    page.append(h('div.cs-actions', null,
-      h('button.cs-btn', { type: 'button', onclick: () => { s.set('controls.keys', { ...DEFAULT_KEYS }); this.show('controls'); } }, 'Reset keys')));
+    const fixed = (label: string, keys: string) => row(label, h('span.cs-key', { style: { opacity: '.75' } }, keys));
+    page.append(
+      h('div.cs-group-title', null, 'Tricks (in the air)'),
+      fixed('Backflip', keyLabel(c.keys.back)),
+      fixed('Frontflip', keyLabel(c.keys.forward)),
+      fixed('Spin', `${keyLabel(c.keys.left)} / ${keyLabel(c.keys.right)}`),
+      fixed('Grab', keyLabel(c.keys.crouch)),
+      h('div.cs-group-title', null, 'Other'),
+      fixed('Switch skis / snowboard (when stopped)', 'B'),
+      fixed('Run (on foot)', keyLabel(c.keys.crouch)),
+      h('div.cs-actions', null,
+        h('button.cs-btn', { type: 'button', onclick: () => { s.set('controls.keys', { ...DEFAULT_KEYS }); this.show('controls'); } }, 'Reset keys')));
     this.markConflicts();
   }
 

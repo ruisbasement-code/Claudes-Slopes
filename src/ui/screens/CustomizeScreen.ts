@@ -1,44 +1,17 @@
-import { h, segmented } from '../dom';
+import { h, segmented, slider, toggle } from '../dom';
 import { panel } from './Panel';
 import type { settings as SettingsStore } from '../../core/Settings';
+import {
+  CUSTOMIZATION_SCHEMA, CHARACTER_PRESETS, getCharacterConfig, setCharacterConfig, applyPreset, randomCharacter,
+  type CharacterConfig, type CustomizationField,
+} from '../../player/customization';
 
 type Store = typeof SettingsStore;
 
 /**
- * Character customization. Values are written to settings.data.character.* via
- * settings.set('character.<key>', value), which persists and emits
- * settings:changed { path: 'character.<key>' } for the player module.
+ * Character customization, driven by the player module's CUSTOMIZATION_SCHEMA.
+ * Writes through setCharacterConfig(), which persists to settings.data.character.
  */
-export const CHARACTER_DEFAULTS = {
-  body: 'a',
-  skinTone: '#c68863',
-  hairColor: '#3b2a20',
-  jacketColor: '#e2483d',
-  pantsColor: '#23262e',
-  helmetColor: '#f2f2f2',
-  goggleColor: '#ff9f1c',
-  gloveColor: '#23262e',
-  equipment: 'ski',
-  gearColor: '#3a86ff',
-} as const;
-export type CharacterKey = keyof typeof CHARACTER_DEFAULTS;
-
-const PALETTES: Record<string, string[]> = {
-  skinTone: ['#f6d7c3', '#e8b896', '#c68863', '#a0663f', '#7a4a2b', '#4f2f1c'],
-  hairColor: ['#1c1714', '#3b2a20', '#7a4a24', '#c58b4a', '#e4c27a', '#9a9a9a'],
-  jacketColor: ['#e2483d', '#ff8a00', '#ffd23f', '#2bb24c', '#1f6feb', '#7b2ff7', '#ff4fa3', '#f4f4f6', '#23262e', '#0f4c5c'],
-  pantsColor: ['#23262e', '#3a404a', '#f4f4f6', '#1f3b73', '#4b5320', '#7a1f1f', '#e2483d', '#c9b28a'],
-  helmetColor: ['#f2f2f2', '#23262e', '#e2483d', '#1f6feb', '#ffd23f', '#2bb24c', '#ff4fa3'],
-  goggleColor: ['#ff9f1c', '#7fb7ff', '#b5179e', '#2bb24c', '#c0c0c0', '#e2483d'],
-  gloveColor: ['#23262e', '#f4f4f6', '#e2483d', '#1f6feb', '#ffd23f'],
-  gearColor: ['#3a86ff', '#e2483d', '#ffd23f', '#2bb24c', '#f4f4f6', '#23262e', '#ff4fa3', '#ff8a00'],
-};
-
-const LABELS: Record<string, string> = {
-  skinTone: 'Skin tone', hairColor: 'Hair', jacketColor: 'Jacket', pantsColor: 'Pants', helmetColor: 'Helmet',
-  goggleColor: 'Goggle lens', gloveColor: 'Gloves', gearColor: 'Skis / board',
-};
-
 function previewSvg(): string {
   return `
 <svg class="cs-preview-fallback" viewBox="0 0 200 400" xmlns="http://www.w3.org/2000/svg">
@@ -70,88 +43,143 @@ export class CustomizeScreen {
   el: HTMLElement;
   private preview: HTMLElement;
   private fallback: HTMLElement;
+  private side: HTMLElement;
+  private tabs: HTMLElement;
+  private group: string;
   private disposePreview: (() => void) | null = null;
+  private readonly groups: string[];
 
   constructor(
-    private settings: Store,
+    _settings: Store,
     private onBack: () => void,
     previewFactory?: ((container: HTMLElement) => (() => void) | void) | null,
   ) {
+    this.groups = [...new Set(CUSTOMIZATION_SCHEMA.map((f) => f.group))];
+    this.group = this.groups[0];
     this.preview = h('div.cs-cust-preview');
     this.fallback = h('div', { style: { height: '100%', display: 'grid', placeItems: 'center' }, html: previewSvg() });
     const slot = h('div.cs-preview-slot');
     this.preview.append(this.fallback, slot);
     if (previewFactory) {
-      // The player module can render a live 3D model in here.
       const d = previewFactory(slot);
       this.disposePreview = typeof d === 'function' ? d : null;
-      if (slot.childElementCount) this.fallback.style.opacity = '0';
+      if (slot.childElementCount) this.fallback.style.display = 'none';
     }
+    this.preview.append(h('div.cs-preview-hint', null, previewFactory ? 'Drag to rotate' : ''));
 
-    const side = h('div.cs-cust-side');
-    side.append(
-      h('div.cs-row', null, h('div.cs-row-label', null, 'Equipment'),
-        segmented([{ value: 'ski', label: 'Skis' }, { value: 'snowboard', label: 'Snowboard' }], this.get('equipment'), (v) => this.set('equipment', v))),
-      h('div.cs-row', null, h('div.cs-row-label', null, 'Build'),
-        segmented([{ value: 'a', label: 'Athletic' }, { value: 'b', label: 'Slim' }], this.get('body'), (v) => this.set('body', v))),
-    );
-    for (const key of Object.keys(PALETTES)) {
-      const sw = h('div.cs-swatches');
-      for (const color of PALETTES[key]) {
-        const b = h('button.cs-swatch', { type: 'button', 'aria-label': `${LABELS[key]} ${color}`, style: { background: color } });
-        b.addEventListener('click', () => {
-          sw.querySelectorAll('.is-on').forEach((x) => x.classList.remove('is-on'));
-          b.classList.add('is-on');
-          this.set(key as CharacterKey, color);
-        });
-        if (color.toLowerCase() === this.get(key as CharacterKey).toLowerCase()) b.classList.add('is-on');
-        sw.append(b);
+    this.tabs = h('div.cs-cust-tabs');
+    this.side = h('div.cs-cust-side');
+    const right = h('div.cs-cust-right', null, this.tabs, this.side,
+      h('div.cs-cust-foot', null,
+        h('button.cs-btn', { type: 'button', onclick: () => { randomCharacter(); this.renderGroup(); this.paint(); } }, 'Randomize'),
+        h('button.cs-btn.is-primary', { type: 'button', onclick: () => this.onBack() }, 'Done')));
+
+    this.el = panel('Customize rider', () => this.onBack(), h('div.cs-cust', null, this.preview, right));
+    this.renderTabs();
+    this.renderGroup();
+    this.paint();
+  }
+
+  private get cfg(): CharacterConfig { return getCharacterConfig(); }
+
+  private set(patch: Partial<CharacterConfig>, rerender = false) {
+    setCharacterConfig(patch);
+    this.paint();
+    if (rerender) this.renderGroup();
+  }
+
+  private renderTabs() {
+    const all = ['Presets', ...this.groups];
+    this.tabs.replaceChildren(segmented(all.map((g) => ({ value: g, label: g })), this.group, (g) => {
+      this.group = g;
+      this.renderGroup();
+    }));
+  }
+
+  private renderGroup() {
+    const page = h('div.cs-page');
+    const cfg = this.cfg;
+    if (this.group === 'Presets') {
+      const grid = h('div.cs-presets');
+      for (const p of CHARACTER_PRESETS) {
+        const c = { ...cfg, ...p.config };
+        const chip = h('button.cs-preset', { type: 'button', onclick: () => { applyPreset(p.id); this.paint(); } },
+          h('span.cs-preset-dots', null,
+            ...[c.jacketColor, c.pantsColor, c.headwearColor, c.equipment === 'snowboard' ? c.boardColor : c.skiColor]
+              .map((col) => h('i', { style: { background: col } }))),
+          h('b', null, p.label),
+          h('small', null, c.equipment === 'snowboard' ? 'Snowboard' : 'Skis'));
+        grid.append(chip);
       }
-      side.append(h('div.cs-row', null, h('div.cs-row-label', null, LABELS[key]), sw));
+      page.append(h('div.cs-group-title', null, 'Ready-made looks'), grid);
+    } else {
+      for (const f of CUSTOMIZATION_SCHEMA.filter((x) => x.group === this.group)) {
+        if (!this.visible(f, cfg)) continue;
+        page.append(h('div.cs-row', null, h('div.cs-row-label', null, f.label), this.control(f, cfg)));
+      }
     }
-    side.append(h('div.cs-actions', null,
-      h('button.cs-btn', { type: 'button', onclick: () => this.randomize() }, 'Randomize'),
-      h('button.cs-btn.is-primary', { type: 'button', onclick: () => this.onBack() }, 'Done')));
-
-    this.el = panel('Customize rider', () => this.onBack(), h('div.cs-cust', null, this.preview, side));
-    this.paint();
+    this.side.replaceChildren(page);
   }
 
-  get(key: CharacterKey): string {
-    return String((this.settings.data.character as any)[key] ?? CHARACTER_DEFAULTS[key]);
+  /** Hide fields that don't apply to the current setup. */
+  private visible(f: CustomizationField, cfg: CharacterConfig) {
+    if (f.id === 'stance' || f.id === 'boardColor') return cfg.equipment === 'snowboard';
+    if (f.id === 'skiColor') return cfg.equipment === 'ski';
+    if (f.id === 'headwearColor') return cfg.headwear !== 'none';
+    return true;
   }
 
-  private set(key: CharacterKey, value: string) {
-    this.settings.set(`character.${key}`, value);
-    this.paint();
-  }
-
-  private randomize() {
-    const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)];
-    for (const key of Object.keys(PALETTES)) this.settings.set(`character.${key}`, pick(PALETTES[key]));
-    // Rebuild swatch selection state.
-    this.el.querySelectorAll<HTMLElement>('.cs-swatches').forEach((sw, i) => {
-      const key = Object.keys(PALETTES)[i];
-      sw.querySelectorAll<HTMLElement>('.cs-swatch').forEach((b, j) => b.classList.toggle('is-on', PALETTES[key][j] === this.get(key as CharacterKey)));
-    });
-    this.paint();
+  private control(f: CustomizationField, cfg: CharacterConfig): HTMLElement {
+    const val = (cfg as any)[f.id];
+    switch (f.type) {
+      case 'choice':
+        return segmented(f.options.map((o) => ({ value: o.value, label: o.label })), String(val),
+          (v) => this.set({ [f.id]: v } as any, f.id === 'equipment' || f.id === 'headwear'));
+      case 'color': {
+        const sw = h('div.cs-swatches');
+        for (const o of f.options) {
+          const b = h('button.cs-swatch', { type: 'button', title: o.label, 'aria-label': `${f.label}: ${o.label}`, style: { background: o.value } });
+          if (String(val).toLowerCase() === o.value.toLowerCase()) b.classList.add('is-on');
+          b.addEventListener('click', () => {
+            sw.querySelectorAll('.is-on').forEach((x) => x.classList.remove('is-on'));
+            b.classList.add('is-on');
+            this.set({ [f.id]: o.value } as any);
+          });
+          sw.append(b);
+        }
+        return sw;
+      }
+      case 'slider':
+        return slider(Number(val), { min: f.min, max: f.max, step: f.step, format: (v) => f.id === 'height' ? (1.78 * v).toFixed(2) + ' m' : v.toFixed(2) },
+          (v) => this.set({ [f.id]: v } as any));
+      case 'toggle':
+        return toggle(!!val, (v) => this.set({ [f.id]: v } as any));
+      case 'text': {
+        const input = h('input.cs-text', { type: 'text', maxlength: f.maxLength, value: String(val ?? ''), spellcheck: 'false' }) as HTMLInputElement;
+        input.addEventListener('change', () => this.set({ [f.id]: input.value.trim() || 'Rider' } as any));
+        input.addEventListener('keydown', (e) => e.stopPropagation());
+        return input;
+      }
+    }
   }
 
   private paint() {
+    const c = this.cfg;
     const st = this.fallback.style;
-    st.setProperty('--skin', this.get('skinTone'));
-    st.setProperty('--hair', this.get('hairColor'));
-    st.setProperty('--jacket', this.get('jacketColor'));
-    st.setProperty('--pants', this.get('pantsColor'));
-    st.setProperty('--helmet', this.get('helmetColor'));
-    st.setProperty('--goggle', this.get('goggleColor'));
-    st.setProperty('--glove', this.get('gloveColor'));
-    st.setProperty('--gear', this.get('gearColor'));
-    const board = this.get('equipment') === 'snowboard';
+    st.setProperty('--skin', c.skinTone);
+    st.setProperty('--hair', c.hairColor);
+    st.setProperty('--jacket', c.jacketColor);
+    st.setProperty('--pants', c.pantsColor);
+    st.setProperty('--helmet', c.headwear === 'none' ? c.hairColor : c.headwearColor);
+    st.setProperty('--goggle', c.goggleLens);
+    st.setProperty('--glove', c.gloveColor);
+    const board = c.equipment === 'snowboard';
+    st.setProperty('--gear', board ? c.boardColor : c.skiColor);
     this.fallback.querySelectorAll<SVGElement>('.ski-l,.ski-r').forEach((e) => (e.style.display = board ? 'none' : ''));
     this.fallback.querySelector<SVGElement>('.board')!.style.display = board ? '' : 'none';
     const svg = this.fallback.querySelector<SVGElement>('svg')!;
-    svg.style.transform = this.get('body') === 'b' ? 'scaleX(0.9)' : '';
+    const sx = c.build === 'slim' ? 0.9 : c.build === 'broad' ? 1.1 : 1;
+    svg.style.transform = `scale(${sx}, ${c.height})`;
     svg.style.transition = 'transform .4s cubic-bezier(.22,1,.36,1)';
   }
 
