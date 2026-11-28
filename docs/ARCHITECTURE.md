@@ -167,3 +167,21 @@ objects to the scene (use `castShadow`/`receiveShadow`), never call `renderer.re
 
 Elevation: AWS Terrain Tiles (Mapzen terrarium; SRTM, GMTED, ETOPO1, NRCan CDEM, USGS NED and others).
 Runs and lifts: © OpenStreetMap contributors, ODbL.
+
+## UI module (`src/ui`)
+
+- Boot: loading screen loads the last played location (or `?loc=<id>`, which skips the menu), then the main menu.
+  Mode is `menu` while the main menu is up; **in `menu` mode only, the UI flies `engine.camera` in a slow orbit**
+  as a backdrop. The player module owns the camera in every other mode.
+- Esc (`pause` key) opens the pause menu (`paused`), M (`map` key) the fast-travel map (`map`). Losing pointer lock
+  while `playing` also pauses. Closing menus returns to `playing` (or `lift` if that is where we came from).
+- Fast travel: same location emits `player:teleport` with `world.spawnPosition(spawnId)`; a checkpoint emits
+  `checkpoint:teleport`; another location calls `world.loadLocation(id)` then `player:teleport` to the chosen spawn.
+- Other modules: `bus.emit('ui:toast', { text })`, `bus.emit('ui:open', { panel })`. The HUD already toasts on
+  `checkpoint:set`, `checkpoint:teleport`, `player:reset`, pops `player:trick`, and shows a skip hint on `lift:board`.
+- Character customization writes `settings.set('character.<key>', value)` with keys `body` ('a' athletic | 'b' slim),
+  `skinTone`, `hairColor`, `jacketColor`, `pantsColor`, `helmetColor`, `goggleColor`, `gloveColor`, `gearColor`
+  (hex strings) and `equipment` ('ski' | 'snowboard'). Defaults: `CHARACTER_DEFAULTS` in
+  `src/ui/screens/CustomizeScreen.ts`. The player module can show a live 3D model in that screen with
+  `registerCharacterPreview((container) => dispose)` from `src/ui`.
+- UI-only prefs live in `settings.data.ui`: `units` ('metric' | 'imperial'), `hudVisible`, `showFps`.
