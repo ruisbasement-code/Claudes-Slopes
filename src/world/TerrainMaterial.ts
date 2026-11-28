@@ -101,7 +101,7 @@ vec3 terrainNormal(){
   vec2 fall = normalize(n.xz + 1e-4);
   float across = dot(wp, vec2(-fall.y, fall.x));
   float cord = 0.5 + 0.5 * sin(across * 9.0);
-  snow *= 1.0 - vGroom * 0.06 * cord;
+  snow *= 1.0 - vGroom * 0.06 * cord * (1.0 - smoothstep(25.0, 110.0, length(vWPos - cameraPosition)));
   // Forest floor: dirtier snow with needle litter under trees.
   snow = mix(snow, snow * vec3(0.82, 0.84, 0.86), vForest * 0.6);
 

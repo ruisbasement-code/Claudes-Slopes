@@ -59,9 +59,10 @@ export class Terrain implements TerrainQuery {
       h += (fbm(x * 0.012, z * 0.012, 2, 7) * 2.2 + noise2(x * 0.04, z * 0.04, 3) * 0.4) * m;
       // Crags: on steep ground, ridged noise sharpens the smooth DEM into rock ribs and gullies.
       const s = this.coarseSlope(x, z);
-      if (s > 0.45) {
-        const k = Math.min(1, (s - 0.45) / 0.5) * (1 - groom);
-        h += (ridged(x * 0.022, z * 0.022, 2, 5) - 0.5) * 9 * k;
+      if (s > 0.6) {
+        const k = Math.min(1, (s - 0.6) / 0.6) * (1 - groom);
+        const r = ridged(x * 0.03, z * 0.03, 2, 5);
+        h += (r * r - 0.4) * 5 * k;
       }
     }
     return h;
