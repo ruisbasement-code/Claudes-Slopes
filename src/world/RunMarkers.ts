@@ -91,6 +91,18 @@ function plankTexture(run: RunDef): THREE.CanvasTexture {
 }
 
 const woodMat = new THREE.MeshStandardMaterial({ color: 0x6e4a2f, roughness: 0.85 });
+
+/** One canvas texture per run and sign style, shared by every sign of that run (90+ runs). */
+const matCache = new Map<string, THREE.MeshStandardMaterial>();
+function cachedMat(key: string, make: () => THREE.Texture) {
+  let m = matCache.get(key);
+  if (!m) matCache.set(key, (m = new THREE.MeshStandardMaterial({ map: make(), roughness: 0.8 })));
+  return m;
+}
+function clearMatCache() {
+  for (const m of matCache.values()) { m.map?.dispose(); m.dispose(); }
+  matCache.clear();
+}
 const snowCapMat = new THREE.MeshStandardMaterial({ color: 0xf4f6fb, roughness: 0.9 });
 
 /** A two-post wooden sign facing `yaw`, with a little snow on top. */
@@ -104,7 +116,7 @@ function boardSign(run: RunDef, x: number, y: number, z: number, yaw: number, sc
     p.castShadow = true;
     g.add(p);
   }
-  const face = new THREE.MeshStandardMaterial({ map: signTexture(run, compact), roughness: 0.8 });
+  const face = cachedMat(`${run.id}:${compact ? 'c' : 'f'}`, () => signTexture(run, compact));
   const board = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.07), [woodMat, woodMat, woodMat, woodMat, face, face]);
   board.position.set(0, 1.4 + h / 2, 0);
   board.castShadow = true;
@@ -126,7 +138,7 @@ function plank(run: RunDef): THREE.Group {
   const body = new THREE.Mesh(geo, woodMat);
   body.castShadow = true;
   g.add(body);
-  const mat = new THREE.MeshStandardMaterial({ map: plankTexture(run), roughness: 0.8 });
+  const mat = cachedMat(`${run.id}:p`, () => plankTexture(run));
   const label = new THREE.PlaneGeometry(L - 0.12, H - 0.06);
   const front = new THREE.Mesh(label, mat);
   front.position.set(L / 2 + 0.02, 0, T / 2 + 0.003);
@@ -137,7 +149,21 @@ function plank(run: RunDef): THREE.Group {
   return g;
 }
 
+/**
+ * Wraps a sign in a THREE.LOD that hides it past `range` metres: with ~90 runs
+ * there are hundreds of signs, and only the nearby ones are readable anyway.
+ */
+function nearOnly(obj: THREE.Object3D, x: number, y: number, z: number, range: number): THREE.LOD {
+  const lod = new THREE.LOD();
+  lod.position.set(x, y, z);
+  obj.position.sub(lod.position);
+  lod.addLevel(obj, 0);
+  lod.addLevel(new THREE.Object3D(), range);
+  return lod;
+}
+
 export function buildRunMarkers(world: World): THREE.Group {
+  clearMatCache();
   const group = new THREE.Group();
   group.name = 'run-markers';
   const t = world.terrain;
@@ -176,21 +202,33 @@ export function buildRunMarkers(world: World): THREE.Group {
   }
 
   const yawFacing = (dx: number, dz: number) => Math.atan2(-dx, -dz) + Math.PI; // board faces riders coming along (dx,dz)
+  const placed: Array<[number, number]> = [];
+  const crowded = (x: number, z: number, r = 4) => placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < r);
   const addSign = (run: RunDef, x: number, z: number, yaw: number, scale: number, compact: boolean) => {
     if (!t.inBounds(x, z, 5)) return;
+    placed.push([x, z]);
     const y = t.heightAt(x, z);
-    group.add(boardSign(run, x, y, z, yaw, scale, compact));
+    group.add(nearOnly(boardSign(run, x, y, z, yaw, scale, compact), x, y, z, compact ? 260 : 420));
     world.obstacles.add({ kind: 'building', x, y, z, radius: 0.6 * scale, height: 2.6 });
   };
 
   for (const run of runs) {
     if (run.path.length < 2) continue;
-    // Big sign at the top of the run, at its edge, facing riders arriving.
+    // Big sign at the top of the run, at its edge, facing riders arriving. Several
+    // runs often start at the same lift, so slide down the run until there's room.
     {
       const [x0, z0] = run.path[0], [x1, z1] = run.path[1];
       const len = Math.hypot(x1 - x0, z1 - z0) || 1;
       const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
-      addSign(run, x0 + dx * 6 - dz * (run.width + 2), z0 + dz * 6 + dx * (run.width + 2), yawFacing(dx, dz), 1.15, false);
+      const off = run.width + 2;
+      let along = Math.min(18, len * 0.5);
+      let sx = x0 + dx * along - dz * off, sz = z0 + dz * along + dx * off;
+      for (let k = 0; k < 6 && crowded(sx, sz); k++) {
+        along = Math.min(len, along + 9);
+        const side = k % 2 ? -1 : 1;
+        sx = x0 + dx * along - dz * off * side; sz = z0 + dz * along + dx * off * side;
+      }
+      addSign(run, sx, sz, yawFacing(dx, dz), 1.15, false);
     }
     // Smaller "you are on" signs every ~350 m down the run, alternating sides.
     let walked = 0, next = 350, sideFlip = 1;
@@ -211,7 +249,45 @@ export function buildRunMarkers(world: World): THREE.Group {
     }
   }
 
-  // Fingerposts at the top of each lift pointing to the runs that start nearby.
+  // Fingerposts at the top of each lift pointing to every run that starts nearby,
+  // plus one at every other spot where runs begin (mid-stations, junctions).
+  const MAX_PLANKS = 10;
+  const signed = new Set<RunDef>();
+  const fingerpost = (sx: number, sz: number, list: RunDef[]) => {
+    if (!list.length || !t.inBounds(sx, sz, 5)) return;
+    // More than fit on one pole: add a second pole beside it.
+    for (let start = 0; start < list.length; start += MAX_PLANKS) {
+      const chunk = list.slice(start, start + MAX_PLANKS);
+      const px = sx + (start / MAX_PLANKS) * 1.4, pz = sz;
+      const sy = t.heightAt(px, pz);
+      const n = chunk.length, H = 1.75 + n * 0.36;
+      const post = new THREE.Group();
+      post.position.set(px, sy - 0.2, pz);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, H, 8), woodMat);
+      pole.position.y = H / 2;
+      pole.castShadow = true;
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.18, 8), snowCapMat);
+      cap.position.y = H + 0.05;
+      post.add(pole, cap);
+      chunk.forEach((r, i) => {
+        // Aim at a point a little way down the run.
+        const k = Math.min(r.path.length - 1, 2);
+        const ax = r.path[k][0], az = r.path[k][1];
+        const p = plank(r);
+        p.position.y = H - 0.25 - i * 0.36;
+        p.rotation.y = Math.atan2(-(az - pz), ax - px);
+        post.add(p);
+      });
+      group.add(nearOnly(post, px, sy, pz, 420));
+      world.obstacles.add({ kind: 'building', x: px, y: sy, z: pz, radius: 0.3, height: H });
+    }
+    for (const r of list) signed.add(r);
+  };
+  const byDistance = (sx: number, sz: number, r: number) => runs
+    .map((run) => ({ run, d: Math.hypot(run.path[0][0] - sx, run.path[0][1] - sz) }))
+    .filter((o) => o.d < r && o.run.path.length > 1)
+    .sort((a, b) => a.d - b.d)
+    .map((o) => o.run);
   for (const lift of world.location.lifts) {
     if (lift.path.length < 2) continue;
     const [tx, tz] = lift.path[lift.path.length - 1];
@@ -220,33 +296,16 @@ export function buildRunMarkers(world: World): THREE.Group {
     // Stand a little past the top terminal, off to the side, clear of the unload ramp.
     const fx = (tx - bx) / ll, fz = (tz - bz) / ll;
     const sx = tx + fx * 28 - fz * 10, sz = tz + fz * 28 + fx * 10;
-    if (!t.inBounds(sx, sz, 5)) continue;
-    const near = runs
-      .map((r) => ({ r, d: Math.hypot(r.path[0][0] - sx, r.path[0][1] - sz) }))
-      .filter((o) => o.d < 350 && o.r.path.length > 1)
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 5);
-    if (!near.length) continue;
-    const sy = t.heightAt(sx, sz);
-    const post = new THREE.Group();
-    post.position.set(sx, sy - 0.2, sz);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.2 + near.length * 0.1, 8), woodMat);
-    pole.position.y = (3.2 + near.length * 0.1) / 2;
-    pole.castShadow = true;
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.18, 8), snowCapMat);
-    cap.position.y = 3.2 + near.length * 0.1 + 0.05;
-    post.add(pole, cap);
-    near.forEach(({ r }, i) => {
-      // Aim at a point a little way down the run.
-      const k = Math.min(r.path.length - 1, 1);
-      const ax = r.path[0][0] * 0.5 + r.path[k][0] * 0.5, az = r.path[0][1] * 0.5 + r.path[k][1] * 0.5;
-      const p = plank(r);
-      p.position.y = 2.9 - i * 0.36 + near.length * 0.1;
-      p.rotation.y = Math.atan2(-(az - sz), ax - sx);
-      post.add(p);
-    });
-    group.add(post);
-    world.obstacles.add({ kind: 'building', x: sx, y: sy, z: sz, radius: 0.3, height: 3 });
+    fingerpost(sx, sz, byDistance(sx, sz, 350));
+  }
+  for (const run of runs) {
+    if (signed.has(run) || run.path.length < 2) continue;
+    // Junction post beside the run's start, listing everything that starts there.
+    const [x0, z0] = run.path[0], [x1, z1] = run.path[1];
+    const len = Math.hypot(x1 - x0, z1 - z0) || 1;
+    const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
+    const off = -(run.width + 4);
+    fingerpost(x0 + dx * 4 - dz * off, z0 + dz * 4 + dx * off, byDistance(x0, z0, 150).filter((r) => !signed.has(r)));
   }
   return group;
 }

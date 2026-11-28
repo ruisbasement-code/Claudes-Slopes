@@ -79,6 +79,8 @@ export interface WorldAPI {
   loadLocation(id: string, onProgress?: (p: number) => void): Promise<void>;
   /** Spawn resolved to world coordinates (y on the ground). */
   spawnPosition(spawnId?: string): { x: number; y: number; z: number; heading: number };
+  /** Nearest safe place to put a rider near (x, z): groomed or gentle snow, clear of trees/rocks/buildings. */
+  safeSpot(x: number, z: number, maxRadius?: number): { x: number; z: number };
   /** Scene groups other modules should add to (cleared on location change, except `persistent`). */
   readonly groups: { terrain: THREE.Group; props: THREE.Group; resort: THREE.Group; persistent: THREE.Group };
   /**
