@@ -4,6 +4,7 @@ import type { Engine } from '../core/Engine';
 import { settings } from '../core/Settings';
 import { fbm, hash2, mulberry32 } from './noise';
 import type { World } from './World';
+import { villageClearings } from './Village';
 
 /**
  * Trees and rocks: positions are generated once per location from terrain
@@ -144,11 +145,15 @@ export class Props {
       return p;
     });
     const lodges = loc.lodges;
+    const villages = villageClearings(loc);
     const nearLift = (x: number, z: number) => {
       for (const path of lifts) for (let i = 0; i < path.length - 1; i++) {
         if (segDist(x, z, path[i][0], path[i][1], path[i + 1][0], path[i + 1][1]) < 18) return true;
       }
       for (const l of lodges) if (Math.hypot(x - l.x, z - l.z) < 25) return true;
+      for (const v of villages) for (let i = 0; i < v.path.length - 1; i++) {
+        if (segDist(x, z, v.path[i][0], v.path[i][1], v.path[i + 1][0], v.path[i + 1][1]) < v.r) return true;
+      }
       return false;
     };
 

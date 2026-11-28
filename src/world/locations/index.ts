@@ -32,7 +32,7 @@ export const LOCATIONS: LocationDef[] = [
       { id: 'blackcomb-peak', name: 'Blackcomb Peak', lat: 50.0896, lon: -122.8781, kind: 'peak' },
       { id: 'blackcomb-glacier', name: 'Blackcomb Glacier', lat: 50.0864, lon: -122.8640, kind: 'viewpoint' },
       { id: 'rendezvous', name: 'Rendezvous Lodge', lat: 50.0856, lon: -122.8970, kind: 'lodge' },
-      { id: 'village', name: 'Whistler Village', lat: 50.1135, lon: -122.9530, kind: 'base' },
+      { id: 'village', name: 'Whistler Village', lat: 50.1152, lon: -122.9548, kind: 'base' },
     ],
   }),
 ];

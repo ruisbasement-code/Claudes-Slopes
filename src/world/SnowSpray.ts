@@ -5,6 +5,7 @@ import { state } from '../core/GameState';
 import { settings } from '../core/Settings';
 import type { SurfaceType } from '../core/types';
 import type { World } from './World';
+import { createTrackMaterial } from './TrackMaterial';
 
 /**
  * Snow kicked up by the rider and the grooves they leave behind. Reads only
@@ -31,7 +32,7 @@ const SURFACE_SPRAY: Record<SurfaceType, number> = {
   powder: 1.6, groomed: 1, packed: 0.85, trail: 0.85, ice: 0.25, tree: 0.7, rock: 0,
 };
 const SURFACE_TRACK: Record<SurfaceType, number> = {
-  powder: 1, groomed: 0.55, packed: 0.6, trail: 0.6, ice: 0.15, tree: 0.7, rock: 0,
+  powder: 1, groomed: 0.8, packed: 0.85, trail: 0.85, ice: 0.25, tree: 0.8, rock: 0,
 };
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -150,10 +151,11 @@ class Groove {
   private pos = new Float32Array(TRACK_SEGS * 4 * 3);
   private born = new Float32Array(TRACK_SEGS * 4);
   private depth = new Float32Array(TRACK_SEGS * 4);
+  private skid = new Float32Array(TRACK_SEGS * 4);
   private side = new Float32Array(TRACK_SEGS * 4);
   private geo = new THREE.BufferGeometry();
   private head = 0;
-  private last: { lx: number; ly: number; lz: number; rx: number; ry: number; rz: number; x: number; z: number; t: number; d: number } | null = null;
+  private last: { lx: number; ly: number; lz: number; rx: number; ry: number; rz: number; x: number; z: number; t: number; d: number; k: number } | null = null;
 
   constructor(mat: THREE.Material) {
     const idx = new Uint32Array(TRACK_SEGS * 6);
@@ -168,6 +170,7 @@ class Groove {
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('aBorn', new THREE.BufferAttribute(this.born, 1).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('aDepth', new THREE.BufferAttribute(this.depth, 1).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('aSkid', new THREE.BufferAttribute(this.skid, 1).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('aSide', new THREE.BufferAttribute(this.side, 1));
     this.mesh = new THREE.Mesh(this.geo, mat);
     this.mesh.frustumCulled = false;
@@ -183,10 +186,10 @@ class Groove {
   break() { this.last = null; }
 
   /** Add a point at (x,z); `rx,rz` is the unit sideways direction, `w` the groove width. */
-  add(x: number, z: number, rx: number, rz: number, w: number, depth: number, time: number, ground: (x: number, z: number) => number) {
+  add(x: number, z: number, rx: number, rz: number, w: number, depth: number, skid: number, time: number, ground: (x: number, z: number) => number) {
     const hw = w * 0.5;
     const lx = x - rx * hw, lz = z - rz * hw, qx = x + rx * hw, qz = z + rz * hw;
-    const p = { lx, ly: ground(lx, lz) + 0.03, lz, rx: qx, ry: ground(qx, qz) + 0.03, rz: qz, x, z, t: time, d: depth };
+    const p = { lx, ly: ground(lx, lz) + 0.03, lz, rx: qx, ry: ground(qx, qz) + 0.03, rz: qz, x, z, t: time, d: depth, k: skid };
     const L = this.last;
     if (!L) { this.last = p; return; }
     const dx = x - L.x, dz = z - L.z;
@@ -204,9 +207,11 @@ class Groove {
     this.born[v + 2] = this.born[v + 3] = p.t;
     this.depth[v] = this.depth[v + 1] = L.d;
     this.depth[v + 2] = this.depth[v + 3] = p.d;
+    this.skid[v] = this.skid[v + 1] = L.k;
+    this.skid[v + 2] = this.skid[v + 3] = p.k;
     this.head = (s + 1) % TRACK_SEGS;
     this.last = p;
-    for (const [n, size] of [['position', 12], ['aBorn', 4], ['aDepth', 4]] as const) {
+    for (const [n, size] of [['position', 12], ['aBorn', 4], ['aDepth', 4], ['aSkid', 4]] as const) {
       const attr = this.geo.getAttribute(n) as THREE.BufferAttribute;
       attr.clearUpdateRanges();
       attr.addUpdateRange(v * attr.itemSize, size);
@@ -230,41 +235,7 @@ export class SnowSpray {
   private surfaceTimer = 0;
 
   constructor(private engine: Engine, private world: World) {
-    this.trackMat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-      // Multiply onto the snow so the groove is a soft shadow in any light.
-      blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor,
-      uniforms: { uTime: { value: 0 }, uLife: { value: TRACK_LIFE } },
-      vertexShader: /* glsl */ `
-        attribute float aBorn;
-        attribute float aDepth;
-        attribute float aSide;
-        uniform float uTime, uLife;
-        varying float vFade;
-        varying float vSide;
-        varying float vDist;
-        void main(){
-          float age = uTime - aBorn;
-          vFade = aDepth * (1.0 - smoothstep(uLife * 0.4, uLife, age));
-          vSide = aSide;
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          vDist = -mv.z;
-          gl_Position = projectionMatrix * mv;
-        }`,
-      fragmentShader: /* glsl */ `
-        varying float vFade;
-        varying float vSide;
-        varying float vDist;
-        void main(){
-          // Rounded groove profile: darkest in the middle, soft edges.
-          float x = abs(vSide - 0.5) * 2.0;
-          float groove = 1.0 - x * x;
-          float a = groove * vFade * (1.0 - smoothstep(60.0, 140.0, vDist));
-          vec3 tint = vec3(0.72, 0.78, 0.92);
-          gl_FragColor = vec4(mix(vec3(1.0), tint, a), 1.0);
-        }`,
-    });
+    this.trackMat = createTrackMaterial({ life: TRACK_LIFE, far: 140 });
     this.grooves = [new Groove(this.trackMat), new Groove(this.trackMat)];
     const g = world.groups.persistent;
     g.add(this.parts.points);
@@ -379,15 +350,22 @@ export class SnowSpray {
 
     this.parts.update(dt, this.ground);
 
-    // Grooves left in the snow.
-    const depth = SURFACE_TRACK[this.surface] * 0.55;
+    // Tracks left in the snow. A clean carve (skis pointing where they travel)
+    // leaves two narrow lines; sliding sideways or braking smears them into a
+    // wider skid as the skis sweep across the snow.
+    const depth = SURFACE_TRACK[this.surface] * 0.9;
     if (depth <= 0) { for (const g of this.grooves) g.break(); return; }
+    const slip = speed > 1 ? Math.abs(Math.sin(wrap(hd - dir))) : 0;
+    const skid = Math.min(1, Math.max(slip * 1.4, stop * 0.95, carve > 0.6 ? (carve - 0.6) * 0.8 : 0));
+    // Swept width: a ski is ~1.6 m long, so fully sideways it scrapes ~1 m.
+    const skiW = 0.1 + skid * 0.85;
+    const d = depth * (1 - 0.35 * skid);
     if (board) {
-      this.grooves[0].add(px, pz, -uz, ux, 0.3, depth, this.time, this.ground);
+      this.grooves[0].add(px, pz, -uz, ux, 0.28 + skid * 0.9, d, skid, this.time, this.ground);
       this.grooves[1].break();
     } else {
-      this.grooves[0].add(px - rx * 0.13, pz - rz * 0.13, -uz, ux, 0.1, depth, this.time, this.ground);
-      this.grooves[1].add(px + rx * 0.13, pz + rz * 0.13, -uz, ux, 0.1, depth, this.time, this.ground);
+      this.grooves[0].add(px - rx * 0.12, pz - rz * 0.12, -uz, ux, skiW, d, skid, this.time, this.ground);
+      this.grooves[1].add(px + rx * 0.12, pz + rz * 0.12, -uz, ux, skiW, d, skid, this.time, this.ground);
     }
   }
 }
