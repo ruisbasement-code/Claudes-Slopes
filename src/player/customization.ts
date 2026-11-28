@@ -46,6 +46,7 @@ export type CustomizationField =
   | { id: keyof CharacterConfig; label: string; group: string; type: 'text'; maxLength: number };
 
 const GEAR_COLORS: Swatch[] = [
+  { value: '#f4ece1', label: 'Cream' },
   { value: '#e8796b', label: 'Cozy coral' },
   { value: '#f4b183', label: 'Peach' },
   { value: '#b8a4d9', label: 'Lavender' },
@@ -66,6 +67,7 @@ const GEAR_COLORS: Swatch[] = [
 ];
 
 const PANTS_COLORS: Swatch[] = [
+  { value: '#4f5f8a', label: 'Twilight blue' },
   { value: '#2f3b5c', label: 'Dusk navy' },
   { value: '#1c1c1e', label: 'Black' },
   { value: '#3a3f47', label: 'Charcoal' },
@@ -140,11 +142,11 @@ export const DEFAULT_CHARACTER: CharacterConfig = {
   jacketStyle: 'shell',
   jacketColor: '#e8796b',
   jacketAccent: '#2f3b5c',
-  pantsColor: '#2f3b5c',
+  pantsColor: '#4f5f8a',
   gloveColor: '#2f3b5c',
   bootColor: '#f5f5f0',
-  headwear: 'helmet',
-  headwearColor: '#f2f2f2',
+  headwear: 'beanie',
+  headwearColor: '#f4ece1',
   goggleLens: '#ffc96b',
   backpack: false,
   skiColor: '#7fa8e0',

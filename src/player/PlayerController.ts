@@ -311,7 +311,14 @@ export class PlayerController {
     if (!input.held('jump') && !input.justReleased('jump')) this.charge = 0;
 
     const cda = tuck ? (board ? 0.32 : 0.24) : 0.5 + this.brake * 0.15;
-    p.stepRide(dt, { steer: this.steer, throttle: input.held('forward') ? 1 : 0, brake: this.brake, tuck, jump }, cda);
+    // pushing on the flats: skis double-pole, so the shove comes in pulses with each pull
+    const pushing = input.held('forward') && p.grounded && !tuck && !swapping && p.speed < 6 && this.brake < 0.2;
+    if (!board && pushing) this.anim.polePhase = (this.anim.polePhase + dt * TAU * 1.25) % TAU;
+    else if (!board && this.anim.pole < 0.05) this.anim.polePhase = 0;
+    this.anim.pole = damp(this.anim.pole, !board && pushing ? 1 : 0, 6, dt);
+    let throttle = input.held('forward') ? 1 : 0;
+    if (!board && pushing) throttle = 0.5 + 1.5 * Math.max(0, Math.sin(this.anim.polePhase));
+    p.stepRide(dt, { steer: this.steer, throttle, brake: this.brake, tuck, jump }, cda);
     this.handleEvents(p.events);
     p.events.length = 0;
 
@@ -540,7 +547,7 @@ export class PlayerController {
     an.lean = damp(an.lean, 0, 5, dt);
     an.forward = damp(an.forward, a.pose === 'tbar' ? -0.1 : 0.1, 5, dt);
     an.plow = damp(an.plow, 0, 5, dt);
-    an.tuck = an.air = an.grab = an.flail = an.swap = 0;
+    an.tuck = an.air = an.grab = an.flail = an.swap = an.pole = 0;
     an.flip = an.spin = 0;
     const hs = Math.hypot(a.velocity.x, a.velocity.z);
     an.walkPhase += (hs * dt / 0.7) * Math.PI;
@@ -667,7 +674,8 @@ export class PlayerController {
     const idle = !inAir && speed < 0.4 && this.swapT < 0 ? 1 : 0;
     const crouchWant = 0.22 + tuck * (board ? 0.4 : 0.6) + this.charge * 0.6 + this.brake * 0.12 + this.absorb * 0.4
       + carve - edgeChange * 0.08 + (this.recover ? 0.5 * (1 - this.recover.t) : 0)
-      + idle * Math.sin(this.time * 1.1) * 0.03;
+      + idle * Math.sin(this.time * 1.1) * 0.03 * (1 - an.pole)
+      + an.pole * Math.max(0, Math.sin(an.polePhase)) * 0.18;
     // springy legs: squash on landings, a quick extension on the pop, slight overshoot
     [an.crouch, this.crouchVel] = spring(an.crouch, this.crouchVel, Math.min(1, crouchWant), 13, 0.55, dt);
     an.crouch = THREE.MathUtils.clamp(an.crouch, -0.12, 1.05);

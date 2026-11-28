@@ -40,6 +40,9 @@ export interface AnimParams {
   walkBlend: number;
   /** Gear-swap crouch 0..1 (taking skis off / on). */
   swap: number;
+  /** Double-pole push on the flats: blend 0..1 and cycle phase (radians). */
+  pole: number;
+  polePhase: number;
   /** Carrying skis/board while walking. */
   carrying: boolean;
   holding: 'tray' | 'fork' | 'cup' | null;
@@ -51,7 +54,7 @@ export interface AnimParams {
 export function defaultAnimParams(): AnimParams {
   return {
     kind: 'ride', equipment: 'ski', goofy: false, crouch: 0.25, lean: 0, forward: 0.3, plow: 0, tuck: 0, air: 0, grab: 0,
-    flip: 0, spin: 0, flail: 0, lookYaw: 0, lookPitch: 0, walkPhase: 0, walkBlend: 0, swap: 0, carrying: false,
+    flip: 0, spin: 0, flail: 0, lookYaw: 0, lookPitch: 0, walkPhase: 0, walkBlend: 0, swap: 0, pole: 0, polePhase: 0, carrying: false,
     holding: null, time: 0, groundAt: () => 0,
   };
 }
@@ -122,12 +125,22 @@ export function pose(m: CharacterModel, a: AnimParams) {
     j.lElbow.rotation.x = 0.7; j.rElbow.rotation.x = 0.7;
   } else if (ski) {
     const tuck = a.tuck;
+    // double pole: reach forward and plant (phase 0), pull through with a
+    // crunch of the torso (0..PI), then swing the arms back up (PI..2PI)
+    const pl = a.pole * (1 - tuck);
+    const swing = Math.cos(a.polePhase), push = Math.max(0, Math.sin(a.polePhase));
+    if (pl > 0.01) {
+      j.spine.rotation.x -= 0.4 * push * pl;
+      j.chest.rotation.x -= 0.12 * push * pl;
+    }
     // in the air the arms come forward and paddle gently for balance
     const paddle = Math.sin(a.time * 5.5) * 0.1 * a.air * (1 - a.grab);
-    const sx = THREE.MathUtils.lerp(0.5, 1.05, tuck) + Math.sin(a.time * 2.2) * 0.02 + a.air * 0.25;
+    let sx = THREE.MathUtils.lerp(0.5, 1.05, tuck) + Math.sin(a.time * 2.2) * 0.02 + a.air * 0.25;
     const sz = THREE.MathUtils.lerp(0.28, 0.12, tuck) + a.flail * 0.9 + a.air * 0.2;
-    const ex = THREE.MathUtils.lerp(0.85, 1.75, tuck);
+    let ex = THREE.MathUtils.lerp(0.85, 1.75, tuck);
     // outside arm lifts a little for balance in a carve
+    sx = THREE.MathUtils.lerp(sx, 0.4 + 0.9 * swing, pl);
+    ex = THREE.MathUtils.lerp(ex, 0.2 + 0.7 * (0.5 + 0.5 * swing), pl);
     const outL = Math.max(0, a.lean) * 0.35 * (1 - tuck), outR = Math.max(0, -a.lean) * 0.35 * (1 - tuck);
     setRot(j.lShoulder, sx + paddle + a.flail * 0.6 * Math.sin(a.time * 13), 0, -sz - outL);
     setRot(j.rShoulder, sx - paddle + a.flail * 0.6 * Math.cos(a.time * 11), 0, sz + outR);
@@ -136,7 +149,9 @@ export function pose(m: CharacterModel, a: AnimParams) {
     // cancel the arm + torso pitch so poles trail ~25 deg behind vertical; tuck pins them under the arms
     const plant = THREE.MathUtils.clamp(a.lean * 2, -1, 1);
     const torso = j.spine.rotation.x + j.chest.rotation.x;
-    const base = -(sx + ex) - torso - THREE.MathUtils.lerp(0.45, 1.35, tuck);
+    // pole trail angle: near vertical at the plant, far back at the end of the push
+    const trail = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.45, 1.35, tuck), 0.3 + 0.9 * (0.5 - 0.5 * swing), pl);
+    const base = -(sx + ex) - torso - trail;
     m.lPole.rotation.set(base + Math.max(0, -plant) * 0.35 * (1 - tuck), 0, sz * 0.6);
     m.rPole.rotation.set(base + Math.max(0, plant) * 0.35 * (1 - tuck), 0, -sz * 0.6);
   } else {

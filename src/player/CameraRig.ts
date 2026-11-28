@@ -99,7 +99,7 @@ export class CameraRig {
       }
       this.lookYaw = THREE.MathUtils.clamp(wrap(this.lookYaw), -o.freeLookLimit, o.freeLookLimit);
       m.j.head.updateMatrixWorld(true);
-      _eye.set(0, 0.1, -0.075);
+      _eye.set(0, 0.125, -0.12); // between the eyes of the big cozy head
       m.j.head.localToWorld(_eye);
       this.roll += (o.lean * 0.35 - this.roll) * (1 - Math.exp(-dt * 6));
       _e.set(this.lookPitch + shy, o.bodyYaw + this.lookYaw + shx, -this.roll, 'YXZ');
