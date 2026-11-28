@@ -462,22 +462,29 @@ export class LiftLine {
 
     // the liftie's hut on the down side: logs, warm window, snowy roof, chimney
     const hut = new THREE.Group();
-    hut.add(mesh(new THREE.BoxGeometry(2.6, 2.3, 2.4), M.logs)).position.set(0, 1.15, 0);
-    for (const s of [-1, 1]) {
-      const r = mesh(new THREE.BoxGeometry(1.75, 0.14, 2.9), M.wood);
-      r.position.set(s * 0.72, 2.7, 0); r.rotation.z = -s * 0.6; hut.add(r);
-      const sn = mesh(new RoundedBoxGeometry(1.8, 0.2, 3.0, 2, 0.08), M.snow);
-      sn.position.set(s * 0.74, 2.82, 0); sn.rotation.z = -s * 0.6; hut.add(sn);
-    }
-    hut.add(mesh(new THREE.BoxGeometry(0.4, 1.1, 0.4), M.stone)).position.set(0.6, 3.1, -0.6);
-    hut.add(mesh(new THREE.PlaneGeometry(1.2, 0.8), M.glow)).position.set(-1.31, 1.45, 0);
-    hut.children[hut.children.length - 1].rotation.y = -Math.PI / 2;
-    hut.add(mesh(new THREE.BoxGeometry(0.1, 1.0, 1.4), M.wood)).position.set(-1.33, 1.45, 0);
-    hut.add(mesh(new THREE.BoxGeometry(0.12, 0.12, 1.5), M.wood)).position.set(-1.36, 0.95, 0);
+    const put = (o: THREE.Object3D, x: number, y: number, z: number) => { o.position.set(x, y, z); hut.add(o); return o; };
+    // walls run a metre below ground so the hut never floats on a slope
+    put(mesh(new THREE.BoxGeometry(2.6, 3.3, 2.4), M.logs), 0, 0.65, 0);
+    // fat snowy gable roof (triangular prism along z) over a thin wooden eave
+    const gable = (w: number, h: number, d: number) => {
+      const sh = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, h)]);
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 2 });
+      geo.translate(0, 0, -d / 2);
+      return geo;
+    };
+    put(mesh(gable(3.3, 1.25, 2.9), M.wood), 0, 2.25, 0);
+    put(mesh(gable(3.2, 1.3, 3.0), M.snow), 0, 2.38, 0);
+    put(mesh(new THREE.BoxGeometry(0.4, 1.0, 0.4), M.stone), 0.7, 3.2, -0.6);
+    put(mesh(new THREE.BoxGeometry(0.46, 0.12, 0.46), M.snow), 0.7, 3.74, -0.6);
+    // warm window facing the loading area + a little sill
+    const win = mesh(new THREE.PlaneGeometry(1.1, 0.75), M.glow);
+    win.rotation.y = -Math.PI / 2;
+    put(win, -1.32, 1.45, 0);
+    put(mesh(new THREE.BoxGeometry(0.14, 0.1, 1.3), M.snow), -1.36, 1.03, 0);
+    put(mesh(new THREE.BoxGeometry(0.06, 0.8, 0.06), M.wood), -1.33, 1.45, 0);
     const hutX = W / 2 + 2.2, hutZ = off - end * TL * 0.15;
-    add(hut, hutX, 0, hutZ);
-    // window frame sits behind the glow: push the glow pane out a touch
-    hut.children.forEach((c) => { if ((c as THREE.Mesh).material === M.glow) c.position.x = -1.39; });
+    const hw = this.localToWorld(at, yaw, hutX, hutZ);
+    add(hut, hutX, Math.max(0, this.terrain.heightAt(hw.x, hw.z) - at.y) - 0.15, hutZ);
     obstacles.add({ kind: 'building', ...this.localToWorld(at, yaw, hutX, hutZ), y: at.y, radius: 1.8, height: 3.2 });
 
     if (isBottom) {
