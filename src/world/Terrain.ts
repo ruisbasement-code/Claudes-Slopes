@@ -72,10 +72,17 @@ export class Terrain implements TerrainQuery {
     return THREE.MathUtils.radToDeg(Math.acos(Math.min(1, n.y)));
   }
 
+  /** Slope of the underlying mountain over ~16 m, ignoring small bumps. */
+  terrainSlopeAt(x: number, z: number): number {
+    const e = 8;
+    const dx = this.baseHeight(x + e, z) - this.baseHeight(x - e, z), dz = this.baseHeight(x, z + e) - this.baseHeight(x, z - e);
+    return THREE.MathUtils.radToDeg(Math.atan(Math.hypot(dx, dz) / (2 * e)));
+  }
+
   surfaceAt(x: number, z: number): SurfaceType {
     const run = this.runAt(x, z);
     if (run) return run.groomed === false ? 'packed' : 'groomed';
-    const s = this.slopeAt(x, z);
+    const s = this.terrainSlopeAt(x, z);
     if (s > 48) return 'rock';
     const h = this.baseHeight(x, z);
     if (s > 36 && h > this.snowLine + 600) return 'ice';
@@ -85,7 +92,7 @@ export class Terrain implements TerrainQuery {
   difficultyAt(x: number, z: number): Difficulty {
     const run = this.runAt(x, z);
     if (run) return run.difficulty;
-    return slopeToDifficulty(this.slopeAt(x, z));
+    return slopeToDifficulty(this.terrainSlopeAt(x, z));
   }
 
   inBounds(x: number, z: number, margin = 0): boolean {

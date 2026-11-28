@@ -23,11 +23,12 @@ export const LOCATIONS: LocationDef[] = [
   def({
     id: 'whistler', name: 'Whistler Blackcomb', region: 'British Columbia', country: 'Canada', resort: true,
     blurb: 'Two giant mountains, 200+ marked runs, glaciers and endless tree skiing above the village.',
-    lat: 50.088, lon: -122.925, size: 12000, treeLine: 1800, snowLine: 600,
+    lat: 50.088, lon: -122.91, size: 12000, treeLine: 1800, snowLine: 600,
     spawns: [
       { id: 'roundhouse', name: 'Roundhouse Lodge', lat: 50.0675, lon: -122.9468, kind: 'lodge' },
-      { id: 'whistler-peak', name: 'Whistler Peak', lat: 50.0592, lon: -122.9486, kind: 'peak' },
-      { id: 'blackcomb-peak', name: 'Blackcomb Peak', lat: 50.0950, lon: -122.8900, kind: 'peak' },
+      { id: 'whistler-peak', name: 'Whistler Peak', lat: 50.0592, lon: -122.9568, kind: 'peak' },
+      { id: 'blackcomb-peak', name: 'Blackcomb Peak', lat: 50.0896, lon: -122.8781, kind: 'peak' },
+      { id: 'blackcomb-glacier', name: 'Blackcomb Glacier', lat: 50.0864, lon: -122.8640, kind: 'viewpoint' },
       { id: 'rendezvous', name: 'Rendezvous Lodge', lat: 50.0856, lon: -122.8970, kind: 'lodge' },
       { id: 'village', name: 'Whistler Village', lat: 50.1135, lon: -122.9530, kind: 'base' },
     ],
@@ -38,8 +39,8 @@ export const LOCATIONS: LocationDef[] = [
     lat: 47.738, lon: -121.088, size: 6000, treeLine: 1700, snowLine: 500,
     spawns: [
       { id: 'base', name: 'Granite Peaks Lodge', lat: 47.7448, lon: -121.0890, kind: 'base' },
-      { id: 'cowboy', name: 'Cowboy Mountain', lat: 47.7310, lon: -121.0930, kind: 'peak' },
-      { id: 'big-chief', name: 'Big Chief Mountain', lat: 47.7305, lon: -121.0775, kind: 'peak' },
+      { id: 'cowboy', name: 'Cowboy Mountain', lat: 47.7322, lon: -121.1023, kind: 'peak' },
+      { id: 'big-chief', name: 'Big Chief Mountain', lat: 47.7374, lon: -121.0806, kind: 'peak' },
     ],
   }),
   def({
@@ -58,7 +59,7 @@ export const LOCATIONS: LocationDef[] = [
     blurb: 'The birthplace of extreme skiing: the Vallée Blanche from the Aiguille du Midi down the Mer de Glace.',
     lat: 45.900, lon: 6.905, size: 12000, treeLine: 2000, snowLine: 1100,
     spawns: [
-      { id: 'midi', name: 'Aiguille du Midi', lat: 45.8786, lon: 6.8874, kind: 'peak' },
+      { id: 'midi', name: 'Aiguille du Midi', lat: 45.8784, lon: 6.8865, kind: 'peak' },
       { id: 'vallee-blanche', name: 'Vallée Blanche', lat: 45.8780, lon: 6.9150, kind: 'viewpoint' },
       { id: 'mer-de-glace', name: 'Mer de Glace', lat: 45.9150, lon: 6.9300, kind: 'viewpoint' },
       { id: 'town', name: 'Chamonix', lat: 45.9237, lon: 6.8694, kind: 'base' },
@@ -69,7 +70,7 @@ export const LOCATIONS: LocationDef[] = [
     blurb: 'Glacier skiing beneath the Matterhorn, from Klein Matterhorn at 3,883 m down to the village.',
     lat: 45.982, lon: 7.718, size: 13000, treeLine: 2200, snowLine: 1600,
     spawns: [
-      { id: 'klein-matterhorn', name: 'Klein Matterhorn', lat: 45.9384, lon: 7.7300, kind: 'peak' },
+      { id: 'klein-matterhorn', name: 'Klein Matterhorn', lat: 45.9380, lon: 7.7403, kind: 'peak' },
       { id: 'trockener-steg', name: 'Trockener Steg', lat: 45.9620, lon: 7.7240, kind: 'lodge' },
       { id: 'schwarzsee', name: 'Schwarzsee', lat: 45.9930, lon: 7.7080, kind: 'viewpoint' },
       { id: 'village', name: 'Zermatt', lat: 46.0207, lon: 7.7491, kind: 'base' },
@@ -78,11 +79,11 @@ export const LOCATIONS: LocationDef[] = [
   def({
     id: 'niseko', name: 'Niseko Annupuri', region: 'Hokkaido', country: 'Japan', resort: false,
     blurb: 'Bottomless Japanese powder and birch glades on a volcano facing Mount Yotei.',
-    lat: 42.858, lon: 140.695, size: 7000, treeLine: 1000, snowLine: 0,
+    lat: 42.865, lon: 140.675, size: 7000, treeLine: 1000, snowLine: 0,
     spawns: [
-      { id: 'summit', name: 'Annupuri Summit', lat: 42.8625, lon: 140.6987, kind: 'peak' },
-      { id: 'grand-hirafu', name: 'Grand Hirafu side', lat: 42.8580, lon: 140.7150, kind: 'base' },
-      { id: 'annupuri-base', name: 'Annupuri Base', lat: 42.8450, lon: 140.6700, kind: 'base' },
+      { id: 'summit', name: 'Annupuri Summit', lat: 42.8751, lon: 140.6591, kind: 'peak' },
+      { id: 'grand-hirafu', name: 'Grand Hirafu side', lat: 42.8570, lon: 140.7000, kind: 'base' },
+      { id: 'annupuri-base', name: 'Annupuri Base', lat: 42.8530, lon: 140.6560, kind: 'base' },
     ],
   }),
 ];

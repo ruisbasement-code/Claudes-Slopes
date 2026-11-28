@@ -11,6 +11,10 @@ import type { LocationDef, Obstacle, ObstacleQuery, WorldAPI } from './WorldAPI'
 import { TerrainRenderer } from './TerrainRenderer';
 import { Environment } from './Environment';
 import { Props } from './Props';
+import { PostFX } from './PostFX';
+
+/** Supplies runs/lifts/lodges for a location (world-space). Registered by other modules, e.g. src/resort. */
+export type LocationDataProvider = (loc: LocationDef) => Partial<Pick<LocationDef, 'runs' | 'lifts' | 'lodges'>> | null | undefined;
 
 /** Baked sidecar written by tools/fetch-terrain.mjs. */
 interface BakedMeta {
@@ -56,13 +60,34 @@ export class World implements WorldAPI {
   readonly env: Environment;
   private terrainRenderer: TerrainRenderer;
   private props: Props;
+  private providers: LocationDataProvider[] = [];
+  private lastZone: string | null | undefined = undefined;
+  private zoneTimer = 0;
 
   constructor(private engine: Engine) {
     for (const [name, g] of Object.entries(this.groups)) { g.name = `world.${name}`; engine.scene.add(g); }
     this.env = new Environment(engine, this);
     this.terrainRenderer = new TerrainRenderer(engine, this);
     this.props = new Props(engine, this);
+    engine.pipeline = new PostFX(engine);
+    engine.resize();
     engine.addSystem({ name: 'world', order: 200, update: (dt) => this.update(dt) });
+    bus.on('player:teleport', (e) => this.warmup(e.x, e.z));
+    bus.on('checkpoint:teleport', (e) => this.warmup(e.position[0], e.position[2]));
+  }
+
+  /**
+   * Register curated runs/lifts/lodges. Called during loadLocation() before
+   * terrain and trees are built (trees avoid runs and lift lines). Data from a
+   * provider replaces baked data for the fields it returns.
+   */
+  addLocationDataProvider(fn: LocationDataProvider) { this.providers.push(fn); }
+
+  /** Build full-detail terrain + trees around a point immediately (teleports). */
+  warmup(x: number, z: number) {
+    if (!this.terrain) return;
+    this.terrainRenderer.warmup(x, z);
+    this.props.refresh();
   }
 
   async loadLocation(id: string, onProgress?: (p: number) => void) {
@@ -97,6 +122,15 @@ export class World implements WorldAPI {
       if (!loc.lodges.length) loc.lodges = (meta.lodges ?? []).map((l): LodgeDef => { const [x, z] = P([l.lat, l.lon]); return { id: l.id, name: l.name, x, z }; });
     }
 
+    for (const fn of this.providers) {
+      try {
+        const d = fn(loc);
+        if (d?.runs?.length) loc.runs = d.runs;
+        if (d?.lifts?.length) loc.lifts = d.lifts;
+        if (d?.lodges?.length) loc.lodges = d.lodges;
+      } catch (e) { console.error('[world] location data provider failed', e); }
+    }
+
     // Tear down previous location.
     this.groups.terrain.clear();
     this.groups.props.clear();
@@ -111,6 +145,9 @@ export class World implements WorldAPI {
     prog(0.5);
     await this.terrainRenderer.build((p) => prog(0.5 + p * 0.3));
     await this.props.build((p) => prog(0.8 + p * 0.19));
+    const sp = this.spawnPosition();
+    this.warmup(sp.x, sp.z);
+    this.lastZone = undefined;
     prog(1);
     bus.emit('location:loaded', { id });
   }
@@ -128,6 +165,20 @@ export class World implements WorldAPI {
   }
 
   private update(dt: number) {
+    if (!this.terrain) return;
+    // Zone tracking for the HUD (run name + difficulty), throttled.
+    this.zoneTimer -= dt;
+    if (this.zoneTimer <= 0 && (state.mode === 'playing')) {
+      this.zoneTimer = 0.25;
+      const p = state.player.position;
+      const run = this.terrain.runAt(p.x, p.z);
+      const diff = this.terrain.difficultyAt(p.x, p.z);
+      const key = run ? run.id : `off:${diff}`;
+      if (key !== this.lastZone) {
+        this.lastZone = key;
+        bus.emit('zone:entered', { runId: run?.id ?? null, difficulty: diff, name: run?.name ?? null });
+      }
+    }
     this.env.update(dt);
     this.terrainRenderer.update(dt);
     this.props.update(dt);
