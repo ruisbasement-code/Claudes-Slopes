@@ -129,12 +129,25 @@ export class Props {
     this.kind = loc.id === 'niseko' ? 'birch' : 'fir';
     this.lastCam.set(1e9, 0, 0);
 
-    // Lift lines we should keep clear.
-    const lifts = loc.lifts.map((l) => l.path);
+    // Lift lines (extended 30 m past both terminals) and lodges we should keep clear.
+    const lifts = loc.lifts.map((l) => {
+      const p = l.path.map((q) => [q[0], q[1]] as [number, number]);
+      if (p.length >= 2) {
+        const ext = (a: [number, number], b: [number, number]) => {
+          const dx = a[0] - b[0], dz = a[1] - b[1], d = Math.hypot(dx, dz) || 1;
+          return [a[0] + (dx / d) * 30, a[1] + (dz / d) * 30] as [number, number];
+        };
+        p[0] = ext(p[0], p[1]);
+        p[p.length - 1] = ext(p[p.length - 1], p[p.length - 2]);
+      }
+      return p;
+    });
+    const lodges = loc.lodges;
     const nearLift = (x: number, z: number) => {
       for (const path of lifts) for (let i = 0; i < path.length - 1; i++) {
         if (segDist(x, z, path[i][0], path[i][1], path[i + 1][0], path[i + 1][1]) < 18) return true;
       }
+      for (const l of lodges) if (Math.hypot(x - l.x, z - l.z) < 25) return true;
       return false;
     };
 
