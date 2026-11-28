@@ -173,14 +173,18 @@ export class TerrainRenderer {
     // Heights with a 1-sample border for normals.
     const b = n + 2;
     const H = new Float32Array(b * b);
+    // Small features (moguls, bumps, drops) live on a 2 m lattice: only LOD 0
+    // can show them; coarser LODs would alias them into noise.
+    const hAt = lod === 0 ? (x: number, z: number) => t.heightAt(x, z) : (x: number, z: number) => t.smoothHeightAt(x, z);
     for (let j = 0; j < b; j++) for (let i = 0; i < b; i++) {
-      H[j * b + i] = t.heightAt(c.x0 + (i - 1) * step, c.z0 + (j - 1) * step);
+      H[j * b + i] = hAt(c.x0 + (i - 1) * step, c.z0 + (j - 1) * step);
     }
     const vcount = n * n + 4 * n;
     const pos = new Float32Array(vcount * 3);
     const nor = new Float32Array(vcount * 3);
     const groom = new Float32Array(vcount);
     const forest = new Float32Array(vcount);
+    const ice = new Float32Array(vcount);
     let minY = Infinity, maxY = -Infinity;
     const treeLine = this.world.location.treeLine;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -195,6 +199,7 @@ export class TerrainRenderer {
       nor[k * 3] = nx * inv; nor[k * 3 + 1] = ny * inv; nor[k * 3 + 2] = nz * inv;
       groom[k] = t.groomFactor(x, z);
       forest[k] = h < treeLine ? 1 - THREE.MathUtils.smoothstep(h, treeLine - 250, treeLine) : 0;
+      ice[k] = t.iceAt(x, z);
       if (h < minY) minY = h; if (h > maxY) maxY = h;
     }
     // Skirt vertices copy their edge vertex, pushed down.
@@ -204,13 +209,14 @@ export class TerrainRenderer {
       const src = edgeIdx(e, k), dst = n * n + e * n + k;
       pos[dst * 3] = pos[src * 3]; pos[dst * 3 + 1] = pos[src * 3 + 1] - drop; pos[dst * 3 + 2] = pos[src * 3 + 2];
       nor[dst * 3] = nor[src * 3]; nor[dst * 3 + 1] = nor[src * 3 + 1]; nor[dst * 3 + 2] = nor[src * 3 + 2];
-      groom[dst] = groom[src]; forest[dst] = forest[src];
+      groom[dst] = groom[src]; forest[dst] = forest[src]; ice[dst] = ice[src];
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     geo.setAttribute('aGroom', new THREE.BufferAttribute(groom, 1));
     geo.setAttribute('aForest', new THREE.BufferAttribute(forest, 1));
+    geo.setAttribute('aIce', new THREE.BufferAttribute(ice, 1));
     geo.setIndex(index);
     geo.boundingBox = new THREE.Box3(new THREE.Vector3(c.x0, minY - drop, c.z0), new THREE.Vector3(c.x0 + c.size, maxY, c.z0 + c.size));
     geo.boundingSphere = geo.boundingBox.getBoundingSphere(new THREE.Sphere());
@@ -261,6 +267,7 @@ export class TerrainRenderer {
     geo.computeVertexNormals();
     geo.setAttribute('aGroom', new THREE.BufferAttribute(new Float32Array(p.count), 1));
     geo.setAttribute('aForest', new THREE.BufferAttribute(new Float32Array(p.count), 1));
+    geo.setAttribute('aIce', new THREE.BufferAttribute(new Float32Array(p.count), 1));
     // Normal texture from the far DEM for crisp distant ridges.
     if (far) {
       const r = far.res, d = far.data, c = far.size / (r - 1);

@@ -15,7 +15,7 @@ import { PostFX } from './PostFX';
 import { buildRunMarkers } from './RunMarkers';
 import { SnowSpray } from './SnowSpray';
 import { SkierTracks } from './SkierTracks';
-import { buildVillages } from './Village';
+import { buildVillages, villageClearings } from './Village';
 
 /** Supplies runs/lifts/lodges for a location (world-space). Registered by other modules, e.g. src/resort. */
 /** Supplies flattened pads (lift stations etc.) once runs/lifts/lodges are final, before the terrain mesh is built. */
@@ -172,6 +172,13 @@ export class World implements WorldAPI {
       try { const pads = fn(loc); if (pads?.length) this.terrain.addPads(pads); }
       catch (e) { console.error('[world] terrain pad provider failed', e); }
     }
+    // Keep moguls, bumps and drops away from streets, buildings, lift ends and spawns.
+    for (const v of villageClearings(loc)) for (let i = 0; i < v.path.length - 1; i++) {
+      this.terrain.addQuietZone(v.path[i][0], v.path[i][1], v.path[i + 1][0], v.path[i + 1][1], 40);
+    }
+    for (const l of loc.lodges) this.terrain.addQuietZone(l.x, l.z, l.x, l.z, 35);
+    for (const l of loc.lifts) for (const [x, z] of [l.path[0], l.path[l.path.length - 1]]) this.terrain.addQuietZone(x, z, x, z, 35);
+    for (const s of loc.spawns) this.terrain.addQuietZone(s.x, s.z, s.x, s.z, 20);
     state.locationId = id;
     saves.clearForLocation();
     this.env.setLocation(loc);
