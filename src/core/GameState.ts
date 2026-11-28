@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { bus } from './EventBus';
-import type { GameMode, PlayerState } from './types';
+import type { GameMode, PlayerAnchor, PlayerState } from './types';
 
 /**
  * Single mutable game-state object. Readers poll it each frame (HUD, renderer);
@@ -28,6 +28,9 @@ class GameStateImpl {
     impact: 0,
     altitude: 0,
   };
+
+  /** Non-null while src/resort holds the player (lift ride, lodge). See PlayerAnchor. */
+  anchor: PlayerAnchor | null = null;
 
   setMode(to: GameMode) {
     const from = this.mode;

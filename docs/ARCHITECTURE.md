@@ -78,6 +78,16 @@ altitude: number;
 
 `state.timeOfDay` (hours, 0-24) drives the sun.
 
+### Lift / lodge anchor (`state.anchor`, written only by `src/resort`)
+
+While the rider is on a lift or inside a lodge, `state.anchor` (`PlayerAnchor` in `src/core/types.ts`) is set.
+The player module then pauses its physics, snaps the character to `anchor.position`/`heading`, plays `anchor.pose`
+(`sit | stand | tbar | walk | idle | eat | carry`) and sets `state.player.mode` to `'lift'` or `'lodge'`.
+It keeps owning the camera (first person free-look from the head, so you see your legs and skis dangling on the
+chair). Indoors, src/resort moves the anchor from WASD relative to the camera yaw. When `state.anchor` returns to
+null, the player resumes at its current position (src/resort places it at the unload ramp / lodge door and
+emits `lift:exit` / `lodge:exit`).
+
 ### Events (`src/core/EventBus.ts`)
 
 Typed. Append new events to `GameEvents`, never rename. Current ones:

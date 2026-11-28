@@ -84,3 +84,33 @@ export interface CheckpointData {
   createdAt: number;
   kind: 'checkpoint' | 'safe';
 }
+
+/**
+ * Set by src/resort while the player rides a lift or is inside a lodge
+ * (state.anchor). While it is non-null the player module must:
+ *  - stop its own physics and leave state.player.position to follow the anchor,
+ *  - place the character root at `position` with yaw `heading` and play `pose`,
+ *  - keep owning the camera (first person: free look around from the head, so the
+ *    rider sees their body/skis on the chair; third person: orbit the anchor),
+ *  - set state.player.mode to 'lift' or 'lodge' (src/resort uses that as the ack;
+ *    without it, src/resort drives a fallback camera itself).
+ * `velocity` is the anchor's velocity (m/s), use it for walk-cycle speed indoors.
+ * Movement input indoors is read by src/resort relative to engine.camera's yaw.
+ */
+export type AnchorPose = 'sit' | 'stand' | 'tbar' | 'walk' | 'idle' | 'eat' | 'carry';
+
+export interface PlayerAnchor {
+  kind: 'lift' | 'lodge';
+  position: Vector3;
+  /** Yaw in radians, same convention as PlayerState.heading. */
+  heading: number;
+  /** Optional body pitch/roll (lift chairs swing a little). */
+  pitch?: number;
+  roll?: number;
+  velocity: Vector3;
+  pose: AnchorPose;
+  /** Skis/board stay on for lifts; false indoors (carried / left at the door). */
+  equipmentOn: boolean;
+  /** Prop held in the hands (tray, fork) for 'carry' / 'eat'. */
+  holding?: 'tray' | 'fork' | 'cup' | null;
+}
