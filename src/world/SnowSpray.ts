@@ -212,8 +212,9 @@ class Groove {
     this.head = (s + 1) % TRACK_SEGS;
     this.last = p;
     for (const [n, size] of [['position', 12], ['aBorn', 4], ['aDepth', 4], ['aSkid', 4]] as const) {
+      // Accumulate ranges: three.js uploads and clears them at the next render,
+      // so several segments added between two frames all reach the GPU.
       const attr = this.geo.getAttribute(n) as THREE.BufferAttribute;
-      attr.clearUpdateRanges();
       attr.addUpdateRange(v * attr.itemSize, size);
       attr.needsUpdate = true;
     }
@@ -356,7 +357,8 @@ export class SnowSpray {
     const depth = SURFACE_TRACK[this.surface] * 0.9;
     if (depth <= 0) { for (const g of this.grooves) g.break(); return; }
     const slip = speed > 1 ? Math.abs(Math.sin(wrap(hd - dir))) : 0;
-    const skid = Math.min(1, Math.max(slip * 1.4, stop * 0.95, carve > 0.6 ? (carve - 0.6) * 0.8 : 0));
+    // Small slip angles are normal in a carve; only real sideways sliding smears.
+    const skid = Math.min(1, Math.max(Math.max(0, slip - 0.12) * 1.2, stop * 0.95, carve > 0.7 ? (carve - 0.7) * 0.6 : 0));
     // Swept width: a ski is ~1.6 m long, so fully sideways it scrapes ~1 m.
     const skiW = 0.1 + skid * 0.85;
     const d = depth * (1 - 0.35 * skid);

@@ -219,6 +219,6 @@ export class World implements WorldAPI {
     this.terrainRenderer.update(dt);
     this.props.update(dt);
     this.spray.update(dt);
-    this.skierTracks.update(dt, this.engine.camera.position);
+    this.skierTracks.update(dt, this.engine.camera, this.engine.renderer.domElement.height);
   }
 }
