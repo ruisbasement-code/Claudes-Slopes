@@ -1,7 +1,7 @@
 # Claude's Slopes
 
 A free-roam skiing and snowboarding game that runs in the browser, set on real mountains:
-Whistler Blackcomb, Stevens Pass, Mount Everest, Chamonix, Zermatt and Niseko.
+Whistler Blackcomb (the other locations are parked in git history while Whistler gets polished).
 
 Play: https://ruisbasement-code.github.io/Claudes-Slopes/
 

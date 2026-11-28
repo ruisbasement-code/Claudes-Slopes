@@ -112,7 +112,7 @@ class UIController {
       footer: here ? `${here.name} · ${here.region}` : '',
       tiles: [
         { id: 'play', big: true, title: 'Drop in', sub: here ? `Ride ${here.name}` : 'Start riding', art: TILE_ART.play, onClick: () => this.play() },
-        { id: 'locations', title: 'Locations', sub: 'Whistler, Everest, the Alps and more', art: TILE_ART.map, onClick: () => this.push(this.mapScreen('world'), 'menu') },
+        { id: 'locations', title: 'Locations', sub: 'Whistler Blackcomb', art: TILE_ART.map, onClick: () => this.push(this.mapScreen('world'), 'menu') },
         { id: 'customize', title: 'Customize', sub: 'Gear, colors and your setup', art: TILE_ART.customize, onClick: () => this.push(this.customizeScreen(), 'menu') },
         { id: 'settings', title: 'Settings', sub: 'Graphics, controls, audio', art: TILE_ART.settings, onClick: () => this.push(this.settingsScreen(), 'menu') },
       ],

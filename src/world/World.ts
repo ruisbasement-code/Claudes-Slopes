@@ -13,6 +13,7 @@ import { Environment } from './Environment';
 import { Props } from './Props';
 import { PostFX } from './PostFX';
 import { buildRunMarkers } from './RunMarkers';
+import { SnowSpray } from './SnowSpray';
 
 /** Supplies runs/lifts/lodges for a location (world-space). Registered by other modules, e.g. src/resort. */
 export type LocationDataProvider = (loc: LocationDef) => Partial<Pick<LocationDef, 'runs' | 'lifts' | 'lodges'>> | null | undefined;
@@ -64,6 +65,7 @@ export class World implements WorldAPI {
   readonly env: Environment;
   private terrainRenderer: TerrainRenderer;
   private props: Props;
+  private spray: SnowSpray;
   private providers: LocationDataProvider[] = [];
   private lastZone: string | null | undefined = undefined;
   private zoneTimer = 0;
@@ -73,6 +75,7 @@ export class World implements WorldAPI {
     this.env = new Environment(engine, this);
     this.terrainRenderer = new TerrainRenderer(engine, this);
     this.props = new Props(engine, this);
+    this.spray = new SnowSpray(engine, this);
     engine.pipeline = new PostFX(engine);
     engine.resize();
     engine.addSystem({ name: 'world', order: 200, update: (dt) => this.update(dt) });
@@ -199,5 +202,6 @@ export class World implements WorldAPI {
     this.env.update(dt);
     this.terrainRenderer.update(dt);
     this.props.update(dt);
+    this.spray.update(dt);
   }
 }
