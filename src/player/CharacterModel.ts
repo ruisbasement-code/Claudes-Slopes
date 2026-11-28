@@ -35,8 +35,9 @@ const _x = new THREE.Vector3();
 const _y = new THREE.Vector3();
 const _z = new THREE.Vector3();
 
+/** Soft, matte, toy-like materials for a cozy stylized look (no shiny highlights). */
 function mat(color: string, rough = 0.75, metal = 0): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+  return new THREE.MeshStandardMaterial({ color, roughness: Math.max(0.7, rough), metalness: Math.min(metal, 0.02) });
 }
 
 function shade(hex: string, f: number): string {
@@ -126,7 +127,7 @@ export class CharacterModel {
     const dark = this.track(mat('#16181b', 0.6));
     const head = this.track(mat(c.headwearColor, c.headwear === 'helmet' ? 0.3 : 0.9, 0.05));
     const lens = this.track(new THREE.MeshPhysicalMaterial({
-      color: c.goggleLens, roughness: 0.08, metalness: 0.85, clearcoat: 1, clearcoatRoughness: 0.05,
+      color: c.goggleLens, roughness: 0.35, metalness: 0.2, clearcoat: 0.5, clearcoatRoughness: 0.3,
       emissive: new THREE.Color(c.goggleLens).multiplyScalar(0.08),
     }));
     this.disposables.push(skin, jacket, accent, pants, glove, boot, dark, head, lens);

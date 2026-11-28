@@ -16,6 +16,17 @@ type Loco = 'ride' | 'air' | 'walk' | 'ragdoll' | 'anchored';
 
 const TAU = Math.PI * 2;
 const damp = (cur: number, target: number, rate: number, dt: number) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
+/** Damped spring toward target; returns [value, velocity]. */
+function spring(x: number, v: number, target: number, omega: number, zeta: number, dt: number): [number, number] {
+  // semi-implicit Euler in a few substeps so big frame times stay stable
+  const n = Math.max(1, Math.ceil(dt / (1 / 120)));
+  const h = dt / n;
+  for (let i = 0; i < n; i++) {
+    v += (omega * omega * (target - x) - 2 * zeta * omega * v) * h;
+    x += v * h;
+  }
+  return [x, v];
+}
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -47,6 +58,11 @@ export class PlayerController {
   private brake = 0;
   private charge = 0;
   private absorb = 0;
+  /** Spring velocities for a soft, bouncy (but not floaty) body. */
+  private crouchVel = 0;
+  private leanVel = 0;
+  private bounceY = 0;
+  private bounceVel = 0;
   private stopYaw = 0;
   private stopDir = 1;
   private lastHit = -10;
@@ -310,10 +326,10 @@ export class PlayerController {
   private handleEvents(evs: PhysicsEvent[]) {
     for (const e of evs) {
       if (e.type === 'takeoff') {
-        if (e.jumped) this.enterAir();
+        if (e.jumped) { this.enterAir(); this.crouchVel -= 6; }
       } else if (e.type === 'land') {
         if (this.loco === 'air') this.land(e.normalSpeed);
-        else if (e.normalSpeed > 4) this.absorb = Math.min(1, e.normalSpeed / 10);
+        else if (e.normalSpeed > 4) { this.absorb = Math.min(1, e.normalSpeed / 10); this.crouchVel += Math.min(4, e.normalSpeed * 0.3); }
       } else if (e.type === 'hit') {
         this.lastAirOrHit = this.time;
         if (e.speed > 11 || (e.speed > 7 && this.loco === 'air')) this.startRagdoll('obstacle', Math.min(1, 0.35 + e.speed / 25));
@@ -378,6 +394,8 @@ export class PlayerController {
     const hard = THREE.MathUtils.clamp((vn - 7) / 8, 0, 0.6) + fr * 0.35 + sr * 0.25;
     if (hard > 0.06) this.hurt(hard, 'landing');
     this.absorb = THREE.MathUtils.clamp(vn / 9, 0.25, 1);
+    this.crouchVel += Math.min(7, 1.5 + vn * 0.6);
+    this.bounceVel -= Math.min(1.2, 0.25 + vn * 0.08);
     this.anim.flail = Math.min(1, fr * 1.2 + sr);
     // visual residue eases out
     this.anim.flip = a.flip - flips * TAU;
@@ -548,8 +566,16 @@ export class PlayerController {
   private leaveAnchor() {
     this.wasAnchored = false;
     const p = this.lastAnchorPos;
+    // keep the lift's release speed (e.g. gliding down the unload ramp) instead of stopping dead
+    const exitVel = _v2.copy(this.phys.vel);
     this.phys.place(p.x, undefined, p.z, this.phys.heading);
     this.phys.grounded = true;
+    if (this.gearOn && exitVel.lengthSq() > 0.01) {
+      const n = this.phys.normal;
+      this.phys.vel.copy(exitVel).addScaledVector(n, -exitVel.dot(n)); // along the snow
+      const hs = Math.hypot(exitVel.x, exitVel.z);
+      if (hs > 0.5) this.phys.heading = Math.atan2(-exitVel.x, -exitVel.z);
+    }
     this.loco = this.gearOn ? 'ride' : 'walk';
     this.anim.kind = 'ride';
     this.model.attachGearToFeet(false);
@@ -631,12 +657,21 @@ export class PlayerController {
     an.kind = 'ride';
     const inAir = this.loco === 'air';
     const tuck = input.held('crouch') && !inAir && this.swapT < 0 ? 1 : 0;
-    // inclination from the turn: tan(lean) = v*omega/g
+    // inclination from the turn: tan(lean) = v*omega/g. A soft spring gives a
+    // little follow-through when switching edges instead of a robotic snap.
     const leanWant = inAir ? 0 : THREE.MathUtils.clamp(-Math.atan2(speed * p.turnRate, G), -0.85, 0.85) * THREE.MathUtils.clamp(speed / 3, 0, 1);
-    an.lean = damp(an.lean, leanWant, 7, dt);
-    const crouchWant = 0.22 + tuck * (board ? 0.4 : 0.6) + this.charge * 0.6 + this.brake * 0.12 + this.absorb * 0.55 + (this.recover ? 0.5 * (1 - this.recover.t) : 0);
-    an.crouch = damp(an.crouch, Math.min(1, crouchWant), 10, dt);
-    an.forward = damp(an.forward, 0.35 + tuck * 0.55 + (input.held('forward') ? 0.12 : 0) - this.absorb * 0.1, 6, dt);
+    [an.lean, this.leanVel] = spring(an.lean, this.leanVel, leanWant, 8, 0.8, dt);
+    // edge change = unweighting: rise a touch between turns, sink into the arc
+    const edgeChange = Math.min(1, Math.abs(this.leanVel) * 0.6) * THREE.MathUtils.clamp(speed / 6, 0, 1);
+    const carve = Math.abs(an.lean) * 0.25;
+    const idle = !inAir && speed < 0.4 && this.swapT < 0 ? 1 : 0;
+    const crouchWant = 0.22 + tuck * (board ? 0.4 : 0.6) + this.charge * 0.6 + this.brake * 0.12 + this.absorb * 0.4
+      + carve - edgeChange * 0.08 + (this.recover ? 0.5 * (1 - this.recover.t) : 0)
+      + idle * Math.sin(this.time * 1.1) * 0.03;
+    // springy legs: squash on landings, a quick extension on the pop, slight overshoot
+    [an.crouch, this.crouchVel] = spring(an.crouch, this.crouchVel, Math.min(1, crouchWant), 13, 0.55, dt);
+    an.crouch = THREE.MathUtils.clamp(an.crouch, -0.12, 1.05);
+    an.forward = damp(an.forward, 0.35 + tuck * 0.55 + (input.held('forward') ? 0.12 : 0) - this.absorb * 0.1 + this.charge * 0.1, 6, dt);
     an.tuck = damp(an.tuck, board ? 0 : tuck, 6, dt);
     an.air = damp(an.air, inAir ? 1 : 0, 7, dt);
     an.grab = damp(an.grab, inAir && input.held('crouch') && this.air.time > 0.08 ? 1 : 0, 10, dt);
@@ -658,7 +693,9 @@ export class PlayerController {
     an.lookPitch = this.rig.mode === 'first' ? this.rig.lookPitch : 0;
 
     // root: on the slope, facing the skis
+    [this.bounceY, this.bounceVel] = spring(this.bounceY, this.bounceVel, 0, 14, 0.5, dt);
     m.root.position.copy(p.pos);
+    if (!inAir) m.root.position.addScaledVector(p.normal, Math.max(-0.12, this.bounceY) * m.root.scale.x);
     _qy.setFromAxisAngle(_up, p.heading - this.stopYaw);
     _q.setFromUnitVectors(_up, p.normal).multiply(_qy);
     m.root.quaternion.slerp(_q, 1 - Math.exp(-dt * 16));

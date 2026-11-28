@@ -110,7 +110,8 @@ export function pose(m: CharacterModel, a: AnimParams) {
     j.chest.rotation.set(-0.1 - cc * 0.25, sgn * 0.35, 0);
   }
   // head: look direction + keep eyes level-ish
-  const headYawBase = ski ? 0 : sgn * 0.95;
+  // riders look ahead into the turn
+  const headYawBase = (ski ? 0 : sgn * 0.95) - a.lean * 0.35 * (1 - a.air);
   const spineTilt = j.spine.rotation.x + j.chest.rotation.x;
   setRot(j.neck, -spineTilt * 0.45 + a.lookPitch * 0.4, (headYawBase + a.lookYaw) * 0.45, 0, 'YXZ');
   setRot(j.head, -spineTilt * 0.25 + a.lookPitch * 0.5, (headYawBase + a.lookYaw) * 0.45, ski ? -a.lean * 0.3 : 0, 'YXZ');
@@ -121,11 +122,15 @@ export function pose(m: CharacterModel, a: AnimParams) {
     j.lElbow.rotation.x = 0.7; j.rElbow.rotation.x = 0.7;
   } else if (ski) {
     const tuck = a.tuck;
-    const sx = THREE.MathUtils.lerp(0.5, 1.05, tuck) + Math.sin(a.time * 2.2) * 0.02;
-    const sz = THREE.MathUtils.lerp(0.28, 0.12, tuck) + a.flail * 0.9 + a.air * 0.15;
+    // in the air the arms come forward and paddle gently for balance
+    const paddle = Math.sin(a.time * 5.5) * 0.1 * a.air * (1 - a.grab);
+    const sx = THREE.MathUtils.lerp(0.5, 1.05, tuck) + Math.sin(a.time * 2.2) * 0.02 + a.air * 0.25;
+    const sz = THREE.MathUtils.lerp(0.28, 0.12, tuck) + a.flail * 0.9 + a.air * 0.2;
     const ex = THREE.MathUtils.lerp(0.85, 1.75, tuck);
-    setRot(j.lShoulder, sx + a.flail * 0.6 * Math.sin(a.time * 13), 0, -sz);
-    setRot(j.rShoulder, sx + a.flail * 0.6 * Math.cos(a.time * 11), 0, sz);
+    // outside arm lifts a little for balance in a carve
+    const outL = Math.max(0, a.lean) * 0.35 * (1 - tuck), outR = Math.max(0, -a.lean) * 0.35 * (1 - tuck);
+    setRot(j.lShoulder, sx + paddle + a.flail * 0.6 * Math.sin(a.time * 13), 0, -sz - outL);
+    setRot(j.rShoulder, sx - paddle + a.flail * 0.6 * Math.cos(a.time * 11), 0, sz + outR);
     j.lElbow.rotation.x = ex; j.rElbow.rotation.x = ex;
     // poles angle back-down, inside pole reaches forward in a turn
     // cancel the arm + torso pitch so poles trail ~25 deg behind vertical; tuck pins them under the arms
@@ -135,9 +140,10 @@ export function pose(m: CharacterModel, a: AnimParams) {
     m.lPole.rotation.set(base + Math.max(0, -plant) * 0.35 * (1 - tuck), 0, sz * 0.6);
     m.rPole.rotation.set(base + Math.max(0, plant) * 0.35 * (1 - tuck), 0, -sz * 0.6);
   } else {
-    const spread = 0.45 + a.flail * 0.8 + a.air * 0.2;
-    setRot(j.lShoulder, 0.35 + Math.sin(a.time * 1.3) * 0.03, 0, -spread);
-    setRot(j.rShoulder, 0.35, 0, spread);
+    const spread = 0.45 + a.flail * 0.8 + a.air * 0.35 + Math.abs(a.lean) * 0.25;
+    const wave = Math.sin(a.time * 4.5) * 0.12 * a.air;
+    setRot(j.lShoulder, 0.35 + Math.sin(a.time * 1.3) * 0.03 + wave, 0, -spread);
+    setRot(j.rShoulder, 0.35 - wave, 0, spread);
     j.lElbow.rotation.x = 0.6; j.rElbow.rotation.x = 0.6;
   }
   // grab: lead hand reaches down to the ski / board
