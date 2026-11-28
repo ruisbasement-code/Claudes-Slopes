@@ -566,8 +566,16 @@ export class PlayerController {
   private leaveAnchor() {
     this.wasAnchored = false;
     const p = this.lastAnchorPos;
+    // keep the lift's release speed (e.g. gliding down the unload ramp) instead of stopping dead
+    const exitVel = _v2.copy(this.phys.vel);
     this.phys.place(p.x, undefined, p.z, this.phys.heading);
     this.phys.grounded = true;
+    if (this.gearOn && exitVel.lengthSq() > 0.01) {
+      const n = this.phys.normal;
+      this.phys.vel.copy(exitVel).addScaledVector(n, -exitVel.dot(n)); // along the snow
+      const hs = Math.hypot(exitVel.x, exitVel.z);
+      if (hs > 0.5) this.phys.heading = Math.atan2(-exitVel.x, -exitVel.z);
+    }
     this.loco = this.gearOn ? 'ride' : 'walk';
     this.anim.kind = 'ride';
     this.model.attachGearToFeet(false);
