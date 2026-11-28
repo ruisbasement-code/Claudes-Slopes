@@ -3,8 +3,9 @@ import type { Difficulty, RunDef } from '../core/types';
 import type { World } from './World';
 
 /**
- * Real-life run furniture: coloured marker poles down both edges of every
- * named run and a sign at the top with the run's name and difficulty symbol.
+ * Real-life run furniture: a sign at the top of every named run with its name
+ * and difficulty symbol, smaller signs down the run, and fingerposts at lift tops.
+ * (No edge poles: they were visually distracting.)
  */
 export const DIFFICULTY_COLOR: Record<Difficulty, string> = {
   green: '#1f9d55',
@@ -169,37 +170,6 @@ export function buildRunMarkers(world: World): THREE.Group {
   const t = world.terrain;
   const runs = world.location.runs;
   if (!runs.length) return group;
-
-  // Poles.
-  const poles: Array<{ x: number; y: number; z: number; color: THREE.Color }> = [];
-  for (const run of runs) {
-    const col = new THREE.Color(run.difficulty === 'double-black' ? '#111' : DIFFICULTY_COLOR[run.difficulty]);
-    let carry = 0;
-    for (let i = 0; i < run.path.length - 1; i++) {
-      const [x0, z0] = run.path[i], [x1, z1] = run.path[i + 1];
-      const len = Math.hypot(x1 - x0, z1 - z0);
-      if (len < 1) continue;
-      const dx = (x1 - x0) / len, dz = (z1 - z0) / len;
-      for (let s = carry; s < len; s += 45) {
-        const px = x0 + dx * s, pz = z0 + dz * s;
-        for (const side of [-1, 1]) {
-          const x = px - dz * run.width * side, z = pz + dx * run.width * side;
-          if (!t.inBounds(x, z, 5)) continue;
-          poles.push({ x, y: t.heightAt(x, z), z, color: col });
-        }
-        carry = s + 45 - len;
-      }
-    }
-  }
-  if (poles.length) {
-    const geo = new THREE.CylinderGeometry(0.035, 0.035, 1.8, 6).translate(0, 0.9, 0);
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.5 });
-    const mesh = new THREE.InstancedMesh(geo, mat, poles.length);
-    const m = new THREE.Matrix4();
-    poles.forEach((p, i) => { m.makeTranslation(p.x, p.y - 0.2, p.z); mesh.setMatrixAt(i, m); mesh.setColorAt(i, p.color); });
-    mesh.castShadow = true;
-    group.add(mesh);
-  }
 
   const yawFacing = (dx: number, dz: number) => Math.atan2(-dx, -dz) + Math.PI; // board faces riders coming along (dx,dz)
   const placed: Array<[number, number]> = [];
