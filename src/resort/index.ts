@@ -159,23 +159,36 @@ export function install(ctx: GameContext): void {
   ctx.bus.on('checkpoint:teleport', letGo);
   ctx.bus.on('player:reset', letGo);
 
+  // Lifts and the rider's anchor update BEFORE the player (order 150) reads
+  // state.anchor, so the rider is drawn on the seat of the chair drawn this
+  // frame (a one-frame lag put them a metre or more off the chair in time-lapse).
+  ctx.engine.addSystem({
+    name: 'resort-lifts', order: 140,
+    update: (dt) => {
+      const st = ctx.state;
+      if (st.mode === 'loading' || st.mode === 'boot' || st.mode === 'menu') return;
+      const realDt = dt / Math.max(1e-3, ctx.engine.timeScale);
+      frame++;
+      if (st.mode !== 'paused') {
+        const cam = ctx.engine.camera.position;
+        const riding = rider.phase.kind !== 'idle' ? rider.phase.lift : null;
+        for (let i = 0; i < lifts.length; i++) {
+          const l = lifts[i];
+          l.advance(dt);
+          const far = l !== riding && Math.hypot(l.bottom.x - cam.x, l.bottom.z - cam.z) > 3500 && Math.hypot(l.top.x - cam.x, l.top.z - cam.z) > 3500;
+          if (!far || (frame + i) % 6 === 0) l.redraw();
+        }
+      }
+      rider.update(dt, realDt);
+    },
+  });
+
   ctx.engine.addSystem({
     name: 'resort', order: 300,
     update: (dt, time) => {
       const st = ctx.state;
       const realDt = dt / Math.max(1e-3, ctx.engine.timeScale);
-      frame++;
       if (st.mode === 'loading' || st.mode === 'boot' || st.mode === 'menu') { ui.prompt(null); return; }
-      if (st.mode !== 'paused') {
-        const cam = ctx.engine.camera.position;
-        for (let i = 0; i < lifts.length; i++) {
-          const l = lifts[i];
-          const far = Math.hypot(l.bottom.x - cam.x, l.bottom.z - cam.z) > 3500 && Math.hypot(l.top.x - cam.x, l.top.z - cam.z) > 3500;
-          if (!far || (frame + i) % 6 === 0) l.update(far ? dt * 6 : dt);
-          else l.phase += dt;
-        }
-      }
-      rider.update(dt, realDt);
       visit.update(dt, realDt, time);
 
       // Prompts and interactions while free-roaming
