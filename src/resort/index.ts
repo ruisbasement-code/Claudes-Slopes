@@ -2,7 +2,8 @@ import type { GameContext } from '../core/Context';
 import type { LiftDef, LodgeDef, RunDef } from '../core/types';
 import { project } from '../world/geo';
 import { RESORTS, type MenuItem, type ResortDef } from './data';
-import { LiftLine, type LiftSpec } from './lifts/LiftLine';
+import { LiftLine, STATION_LEN, type LiftSpec } from './lifts/LiftLine';
+import type { TerrainPad } from '../world/Terrain';
 import { LiftRider } from './lifts/LiftRider';
 import { Lodge, type LodgeSpec } from './lodges/Lodge';
 import { LodgeVisit } from './lodges/LodgeVisit';
@@ -129,6 +130,25 @@ export function install(ctx: GameContext): void {
     }));
     if (!loc.lodges.length) out.lodges = r.lodges.map((l) => { const [x, z] = P(l.at.lat, l.at.lon); return { id: l.id, name: l.name, x, z, heading: l.facing }; });
     return out;
+  });
+
+  // Flatten the snow around every lift station so the decks sit flush with the
+  // ground: you can skate straight on and off, nothing to sink into.
+  ctx.world.addTerrainPadProvider((loc) => {
+    const half = loc.size / 2 - 50;
+    const pads: TerrainPad[] = [];
+    for (const d of loc.lifts ?? []) {
+      if (!d.path || d.path.length < 2) continue;
+      if (d.path.some(([x, z]) => Math.abs(x) > half || Math.abs(z) > half)) continue;
+      const n = d.path.length;
+      for (const [e, inner] of [[d.path[0], d.path[1]], [d.path[n - 1], d.path[n - 2]]] as const) {
+        const ux = inner[0] - e[0], uz = inner[1] - e[1], l = Math.hypot(ux, uz) || 1;
+        // the station body extends outward from the end of the line
+        const back = STATION_LEN * 0.45;
+        pads.push({ x: e[0] - (ux / l) * back, z: e[1] - (uz / l) * back, dirX: ux, dirZ: uz, halfLength: STATION_LEN * 1.05, halfWidth: 13, blend: 24 });
+      }
+    }
+    return pads;
   });
 
   ctx.bus.on('location:loading', (p) => { if (p.progress < 0.05) teardown(); });

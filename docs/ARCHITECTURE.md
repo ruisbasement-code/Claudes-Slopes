@@ -99,6 +99,9 @@ emits `lift:exit` / `lodge:exit`).
 - Lift art is cozy and pastel (`carrierGeometry.ts`): rounded cushions and cabins, matte painted steel, the lift's
   colour (softened by `softAccent`) on every tower. Stations have a spinning bullwheel, a snow-capped canopy, a
   liftie hut with a warm window, a rope maze at the bottom and a side unload ramp at the top.
+- Stations sit on flattened terrain pads (`addTerrainPadProvider`), decks flush with the snow. Gondola stations
+  are full buildings with doorways; cabins have see-through windows, ski racks, name plates and benches you sit
+  on inside. Every chair carries an instanced safety bar (the ridden chair's bar is animated by `LiftRider`).
 - Ride flow: the rider shuffles to the load line and faces up the line, the station rope runs at knee height so
   the chair scoops them up at seat height (cabins roll in floor-level), and at the top they stand up and glide
   down the side ramp along a curve, clear of the bullwheel. `anchor.velocity` on release is the glide speed.
@@ -158,6 +161,8 @@ world.obstacles: ObstacleQuery
   nearby(x, z, r, out?) -> Obstacle[]   // { kind: 'tree'|'rock'|'building'|'pylon', x,y,z, radius, height }
   add(obstacle)                         // resort adds buildings / lift pylons
 
+world.addTerrainPadProvider(fn)        // (loc) => TerrainPad[]: flatten oriented rectangles (lift stations) to the
+                                       // centre height, blended over `blend` m, before the mesh/trees are built
 world.location: LocationDef     // id, name, lat/lon, size, spawns, runs, lifts, lodges, treeLine, snowLine
 world.locations                 // all LocationDefs (menus / map)
 world.loadLocation(id, onProgress?) : Promise<void>   // sets mode 'loading'; caller sets 'playing' after

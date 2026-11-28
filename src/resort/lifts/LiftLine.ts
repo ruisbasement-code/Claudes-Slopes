@@ -1,13 +1,23 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { TerrainQuery, ObstacleQuery } from '../../world/WorldAPI';
-import { carrierFor, towerGeometry, ropeGeometry, type CarrierInfo } from './carrierGeometry';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { makeSignTexture } from '../textures';
+import { carrierFor, towerGeometry, ropeGeometry, safetyBarGeometry, BAR_PIVOT, BAR_UP, type CarrierInfo } from './carrierGeometry';
 
-type StationMats = Record<'stone' | 'snow' | 'frame' | 'accent' | 'light' | 'rubber' | 'wood' | 'logs' | 'glow' | 'flagA' | 'flagB', THREE.MeshStandardMaterial>;
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const tmpM2 = new THREE.Matrix4();
+const BAR_UP_M = new THREE.Matrix4().makeTranslation(BAR_PIVOT.x, BAR_PIVOT.y, BAR_PIVOT.z).multiply(new THREE.Matrix4().makeRotationX(BAR_UP));
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { makeSignTexture, makeTextTexture, makeBoardTexture } from '../textures';
+
+type AddFn = <T extends THREE.Object3D>(m: T, x?: number, y?: number, z?: number) => T;
+type MeshFn = (geo: THREE.BufferGeometry, mat: THREE.Material) => THREE.Mesh;
+type StationMats = Record<'stone' | 'snow' | 'deck' | 'go' | 'glass' | 'frame' | 'accent' | 'light' | 'rubber' | 'wood' | 'logs' | 'glow' | 'flagA' | 'flagB', THREE.MeshStandardMaterial>;
 
 const FRAME_COLOR = 0x6b7894;
+/** Length of a terminal from its centre to the bullwheel (m). */
+export const STATION_LEN = 14;
+/** Station decks sit almost flush with the (flattened) snow. */
+const DECK_TOP = 0.08;
 /** Nudge a lift's colour toward a pastel so it sits in the soft winter palette. */
 export function softAccent(c: number) { return new THREE.Color(c).lerp(new THREE.Color(0xfff4ec), 0.22).getHex(); }
 
@@ -73,13 +83,18 @@ export class LiftLine {
   /** travel time to reach loop sample i */
   private tau: number[] = [];
   private mesh!: THREE.InstancedMesh;
+  private glassMesh: THREE.InstancedMesh | null = null;
+  private labelMesh: THREE.InstancedMesh | null = null;
+  private barMesh: THREE.InstancedMesh | null = null;
+  /** Carrier whose instanced safety bar is hidden (the rider animates their own). */
+  riddenCarrier = -1;
   private count = 0;
   /** Phase in seconds; carriers sit at phase + k * loopTime / count. */
   phase = Math.random() * 1000;
   private gauge: number;
   private cableH: number;
   private lowSpeed: number;
-  private terminalLen = 14;
+  private terminalLen = STATION_LEN;
   private upEndS = 0;
   private downStartS = 0;
   private downEndS = 0;
@@ -100,7 +115,7 @@ export class LiftLine {
     // Rope height in the stations: chairs come round at knee height so you can
     // just sit back onto the cushion; cabins roll in with the floor at the deck.
     this.cableH = spec.kind === 'tbar' ? 5.2
-      : gondola ? this.carrier.drop + 0.3
+      : gondola ? this.carrier.drop + 0.12
       : -this.carrier.seats[0].y + 0.6;
     this.stationW = this.gauge + this.carrier.width + 1.6;
     this.lowSpeed = spec.detachable ? 1.1 : spec.speed;
@@ -280,7 +295,7 @@ export class LiftLine {
     const sideOut = this.stationW / 2 + 2.5;
     const veer = (d: THREE.Vector2, sgn: number) => new THREE.Vector2(d.x + -d.y * sgn * 0.8, d.y + d.x * sgn * 0.8).normalize();
     const vUp = veer(dirN, 1);
-    const deckB = this.bottom.y + 0.25, deckT = this.top.y + 0.25;
+    const deckB = this.bottom.y + DECK_TOP, deckT = this.top.y + DECK_TOP;
     const lift = (v: THREE.Vector3, deck: number) => { v.y = Math.max(v.y, deck); return v; };
     this.stops.push({
       s: loadUpS, dir: 'up',
@@ -359,13 +374,43 @@ export class LiftLine {
     const interval = gondola ? (this.spec.seats > 12 ? 60 : 11) : this.spec.kind === 'tbar' ? 7 : this.spec.detachable ? 9 : 7;
     this.count = Math.max(2, Math.floor(this.loopTime / interval));
     if (this.spec.kind === 'tbar') this.count = Math.max(2, Math.floor(this.loopLen / 18));
-    const cmat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.7 });
+    // Cabins are open shells (walls + floor) so the inside faces must draw too.
+    const cmat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.7, side: gondola ? THREE.DoubleSide : THREE.FrontSide });
     this.mesh = new THREE.InstancedMesh(this.carrier.geometry, cmat, this.count);
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.swing = new Float32Array(this.count).map(() => Math.random() * Math.PI * 2);
     this.group.add(this.mesh);
+    const extra = (geo: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean) => {
+      const m = new THREE.InstancedMesh(geo, mat, this.count);
+      m.castShadow = shadow;
+      m.frustumCulled = false;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.group.add(m);
+      return m;
+    };
+    if (this.carrier.glass) {
+      const glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.28, roughness: 0.1, metalness: 0, depthWrite: false, side: THREE.DoubleSide });
+      this.glassMesh = extra(this.carrier.glass, glassMat, false);
+      this.glassMesh.renderOrder = 2;
+    }
+    if (this.carrier.label) {
+      const L = this.carrier.label;
+      const planes: THREE.BufferGeometry[] = [];
+      for (const sx of [-1, 1]) {
+        const pg = new THREE.PlaneGeometry(L.w, L.h);
+        pg.rotateY(sx * Math.PI / 2);
+        pg.translate(sx * (L.halfWidth + 0.02), L.y, 0);
+        planes.push(pg);
+      }
+      const labelMat = new THREE.MeshBasicMaterial({ map: makeSignTexture(this.spec.name, this.spec.color), transparent: true });
+      this.labelMesh = extra(mergeGeometries(planes)!, labelMat, false);
+    }
+    if (this.spec.kind === 'chair') {
+      const barMat = new THREE.MeshStandardMaterial({ color: FRAME_COLOR, roughness: 0.7, metalness: 0 });
+      this.barMesh = extra(safetyBarGeometry(this.spec.seats), barMat, true);
+    }
     this.update(0);
   }
 
@@ -397,10 +442,8 @@ export class LiftLine {
     };
     const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material) => new THREE.Mesh(geo, mat);
 
-    // foundation (stone) reaching into the slope, top flush with the snow
-    add(mesh(new THREE.BoxGeometry(W + 1.6, 6, TL * 1.7), M.stone), 0, -3.05, off);
-    // snowy deck
-    add(mesh(new RoundedBoxGeometry(W + 1, 0.4, TL * 1.5, 2, 0.15), M.snow), 0, 0.05, off);
+    // packed-snow deck, flush with the flattened ground around the station
+    add(mesh(new RoundedBoxGeometry(W + 1, 0.4, TL * 1.5, 2, 0.15), M.deck), 0, DECK_TOP - 0.2, off);
 
     // central spine: two columns between the lines, out of the riders' way
     for (const sz of [-0.32, 0.32]) {
@@ -428,7 +471,9 @@ export class LiftLine {
     // wheel post
     add(mesh(new THREE.CylinderGeometry(0.28, 0.34, H, 10), M.frame), 0, H / 2, end * TL);
 
-    if (this.spec.detachable || gondola) {
+    if (gondola) {
+      // the station building (gondolaBarn) houses the drive
+    } else if (this.spec.detachable) {
       // rounded bonnet over the terminal in the lift's colour, white stripe
       const len = TL * 1.5;
       const bonnetY = H + 1.6;
@@ -446,7 +491,9 @@ export class LiftLine {
       add(mesh(new RoundedBoxGeometry(2.5, 0.2, 2.5, 2, 0.08), M.light), 0, H + 0.45, end * TL);
     }
 
-    if (!tbar) {
+    if (gondola) {
+      this.gondolaBarn(g, add, mesh, M, W, H, off, end, at, yaw, obstacles);
+    } else if (!tbar) {
       // timber canopy over the loading area with snow on the roof
       const roofY = H + (this.spec.detachable || gondola ? 3.6 : 2.6);
       const roofLen = TL * 1.25, roofW = W + 2.4;
@@ -483,9 +530,11 @@ export class LiftLine {
     put(mesh(new THREE.BoxGeometry(0.14, 0.1, 1.3), M.snow), -1.36, 1.03, 0);
     put(mesh(new THREE.BoxGeometry(0.06, 0.8, 0.06), M.wood), -1.33, 1.45, 0);
     const hutX = W / 2 + 2.2, hutZ = off - end * TL * 0.15;
-    const hw = this.localToWorld(at, yaw, hutX, hutZ);
-    add(hut, hutX, Math.max(0, this.terrain.heightAt(hw.x, hw.z) - at.y) - 0.15, hutZ);
-    obstacles.add({ kind: 'building', ...this.localToWorld(at, yaw, hutX, hutZ), y: at.y, radius: 1.8, height: 3.2 });
+    if (!gondola) {
+      const hw = this.localToWorld(at, yaw, hutX, hutZ);
+      add(hut, hutX, Math.max(0, this.terrain.heightAt(hw.x, hw.z) - at.y) - 0.15, hutZ);
+      obstacles.add({ kind: 'building', ...hw, y: at.y, radius: 1.8, height: 3.2 });
+    }
 
     if (isBottom) {
       // rope maze along the outside of the loading lane, little flags on top
@@ -501,13 +550,29 @@ export class LiftLine {
       add(mesh(new THREE.BoxGeometry(0.03, 0.03, Math.abs(z1 - z0)), M.flagB), mx, 1.05, (z0 + z1) / 2);
       // load here line across the lane, wait-here dots before it
       if (!tbar) {
-        add(mesh(new THREE.BoxGeometry(this.carrier.width + 0.6, 0.02, 0.3), M.flagB), -half, 0.26, -TL * 0.25 - 0.25);
-        add(mesh(new THREE.BoxGeometry(this.carrier.width + 0.6, 0.02, 0.18), M.flagA), -half, 0.26, -TL * 0.25 - 2.2);
+        add(mesh(new THREE.BoxGeometry(this.carrier.width + 0.6, 0.02, 0.3), M.flagB), -half, DECK_TOP + 0.01, -TL * 0.25 - 0.25);
+        add(mesh(new THREE.BoxGeometry(this.carrier.width + 0.6, 0.02, 0.18), M.flagA), -half, DECK_TOP + 0.01, -TL * 0.25 - 2.2);
       }
-    } else if (!gondola) {
-      // unload ramp sloping away off the up side
-      const ramp = add(mesh(new RoundedBoxGeometry(4.2, 0.4, TL * 1.1, 2, 0.15), M.snow), -(W / 2 + 2.2), -0.35, off);
-      ramp.rotation.z = -0.16;
+      // ticket gates at the head of the maze (green lights: you're good to go)
+      const gz = -TL * 1.35;
+      for (const gx of [-0.9, 0.9]) {
+        add(mesh(new RoundedBoxGeometry(0.35, 1.1, 0.6, 2, 0.08), M.light), -half + gx * 1.2, 0.55, gz);
+        add(mesh(new THREE.BoxGeometry(0.2, 0.08, 0.2), M.go), -half + gx * 1.2, 1.15, gz);
+      }
+      // lift board at the entrance: name, kind and seats
+      const board = this.liftBoard();
+      board.rotation.y = Math.PI;
+      add(board, mx - 1.4, 0, -TL * 1.45);
+    } else {
+      // unload zone: blue stripe where riders stand up, arrow sign pointing off to the side
+      add(mesh(new THREE.BoxGeometry(this.carrier.width + 0.6, 0.02, 0.3), M.flagB), -half, DECK_TOP + 0.01, TL * 0.25 + 0.6);
+      const tex = makeTextTexture(gondola ? 'EXIT  ⟶' : 'UNLOAD  ⟶', 0x7fa6e0);
+      const sgn = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }));
+      sgn.position.set(-(W / 2 + 0.6), 2.4, TL * 0.6);
+      sgn.rotation.y = Math.PI;
+      g.add(sgn);
+      add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 8), M.frame), -(W / 2 + 0.6) - 1.0, 1.2, TL * 0.6 + 0.02);
+      add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 8), M.frame), -(W / 2 + 0.6) + 1.0, 1.2, TL * 0.6 + 0.02);
     }
 
     // name sign hung under the canopy edge, facing arriving riders
@@ -528,6 +593,91 @@ export class LiftLine {
     return g;
   }
 
+  /**
+   * Gondola stations get a proper building: cream plinth, slate walls with a
+   * row of warm windows, doorways on both sides of the platform, a big
+   * snow-loaded gable roof, and an open end where the cabins come and go.
+   */
+  private gondolaBarn(g: THREE.Group, add: AddFn, mesh: MeshFn, M: StationMats, W: number, H: number, off: number, end: number, at: THREE.Vector3, yaw: number, obstacles: ObstacleQuery) {
+    void g;
+    const TL = this.terminalLen;
+    const BW = W + 4, L = TL * 1.8, WH = H + 4.2;
+    const z0 = off - L / 2, z1 = off + L / 2;
+    const door = end * TL * 0.28, dw = 1.9;
+    const wallSeg = (x: number, za: number, zb: number) => {
+      if (zb - za < 0.2) return;
+      const zc = (za + zb) / 2, len = zb - za;
+      add(mesh(new THREE.BoxGeometry(0.3, 1.2, len), M.light), x, 0.6, zc);
+      add(mesh(new THREE.BoxGeometry(0.3, WH - 1.2, len), M.logs), x, 1.2 + (WH - 1.2) / 2, zc);
+      // warm windows along the upper wall
+      const nWin = Math.floor(len / 2.6);
+      for (let i = 0; i < nWin; i++) {
+        const z = za + (len / nWin) * (i + 0.5);
+        const pane = mesh(new THREE.PlaneGeometry(1.5, 1.0), M.glow);
+        pane.rotation.y = x < 0 ? -Math.PI / 2 : Math.PI / 2;
+        add(pane, x + Math.sign(x) * 0.16, WH - 1.6, z);
+      }
+      for (let zz = za + 1.2; zz < zb - 0.6; zz += 2.4) {
+        const w = this.localToWorld(at, yaw, x, zz);
+        obstacles.add({ kind: 'building', x: w.x, y: at.y, z: w.z, radius: 1.2, height: WH });
+      }
+    };
+    for (const sx of [-1, 1]) {
+      const x = sx * BW / 2;
+      wallSeg(x, z0, door - dw);
+      wallSeg(x, door + dw, z1);
+      // header over the doorway + a lantern
+      add(mesh(new THREE.BoxGeometry(0.3, WH - 2.6, dw * 2), M.logs), x, 2.6 + (WH - 2.6) / 2, door);
+      add(mesh(new THREE.BoxGeometry(0.34, 0.14, dw * 2 + 0.3), M.wood), x, 2.55, door);
+      add(mesh(new THREE.SphereGeometry(0.16, 10, 8), M.glow), x + sx * 0.35, 2.85, door - dw - 0.3);
+    }
+    // closed end behind the bullwheel, open end towards the line
+    const back = end > 0 ? z1 : z0;
+    add(mesh(new THREE.BoxGeometry(BW, 1.2, 0.3), M.light), 0, 0.6, back);
+    add(mesh(new THREE.BoxGeometry(BW, WH - 1.2, 0.3), M.logs), 0, 1.2 + (WH - 1.2) / 2, back);
+    const front = end > 0 ? z0 : z1;
+    add(mesh(new THREE.BoxGeometry(BW, 1.4, 0.3), M.logs), 0, WH - 0.7, front);
+    // big gable roof with a thick snow quilt and a stubby chimney
+    const gable = (w: number, h: number, d: number) => {
+      const sh = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, h)]);
+      const geo = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.12, bevelSegments: 2 });
+      geo.translate(0, 0, -d / 2);
+      return geo;
+    };
+    add(mesh(gable(BW + 1.6, 3.4, L + 1.2), M.wood), 0, WH, off);
+    add(mesh(gable(BW + 1.4, 3.5, L + 1.3), M.snow), 0, WH + 0.2, off);
+    add(mesh(new THREE.BoxGeometry(0.8, 2.2, 0.8), M.stone), BW / 4, WH + 2.2, off + end * L * 0.25);
+    add(mesh(new THREE.BoxGeometry(0.9, 0.2, 0.9), M.snow), BW / 4, WH + 3.35, off + end * L * 0.25);
+    // big name board on the open end, facing the line
+    const tex = makeSignTexture(this.spec.name, this.spec.color);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(BW - 1, 9), Math.min(BW - 1, 9) / 4), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+    sign.position.set(0, WH - 0.7, front + end * -0.18);
+    sign.rotation.y = end > 0 ? Math.PI : 0;
+    g.add(sign);
+  }
+
+  /** Trail-map style board by the maze: lift name, type and capacity. */
+  private liftBoard() {
+    const g = new THREE.Group();
+    const M = this.materials();
+    const kind = this.spec.kind === 'tbar' ? 'T-Bar' : this.spec.kind === 'gondola' || this.spec.kind === 'tram' ? 'Gondola' : `${this.spec.seats}-seat ${this.spec.detachable ? 'express ' : ''}chair`;
+    const mins = Math.max(1, Math.round(this.length / Math.max(0.5, this.spec.speed) / 60));
+    const tex = makeBoardTexture(this.spec.name, `${kind} · ${Math.round(this.length)} m · ~${mins} min`, this.spec.color);
+    const face = new THREE.Mesh(new RoundedBoxGeometry(2.6, 1.6, 0.12, 2, 0.06), [M.wood, M.wood, M.wood, M.wood, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8 }), M.wood]);
+    face.position.y = 1.9;
+    face.castShadow = true;
+    g.add(face);
+    for (const x of [-1.1, 1.1]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.6, 8), M.wood);
+      post.position.set(x, 1.3, -0.08);
+      g.add(post);
+    }
+    const cap = new THREE.Mesh(new RoundedBoxGeometry(2.9, 0.16, 0.4, 2, 0.06), M.snow);
+    cap.position.y = 2.8;
+    g.add(cap);
+    return g;
+  }
+
   private localToWorld(at: THREE.Vector3, yaw: number, lx: number, lz: number) {
     const c = Math.cos(yaw), s = Math.sin(yaw);
     return { x: at.x + lx * c + lz * s, z: at.z - lx * s + lz * c };
@@ -541,6 +691,9 @@ export class LiftLine {
     this.mats = {
       stone: std({ color: 0xb4b8d2 }),            // soft lavender-grey
       snow: std({ color: 0xf6f8fd, roughness: 0.95 }),
+      deck: std({ color: 0xe9edf7, roughness: 0.95 }),
+      go: std({ color: 0x7be0a0, emissive: 0x3fd27a, emissiveIntensity: 1.2 }),
+      glass: std({ color: 0xbfdcf0, emissive: 0xffc98a, emissiveIntensity: 0.25, roughness: 0.2, transparent: true, opacity: 0.55 }),
       frame: std({ color: FRAME_COLOR, roughness: 0.7 }),
       accent: std({ color: softAccent(this.spec.color), roughness: 0.6 }),
       light: std({ color: 0xf3f1ec, roughness: 0.7 }),
@@ -643,8 +796,15 @@ export class LiftLine {
     for (let k = 0; k < this.count; k++) {
       this.carrierMatrix(k, tmpM, time);
       this.mesh.setMatrixAt(k, tmpM);
+      this.glassMesh?.setMatrixAt(k, tmpM);
+      this.labelMesh?.setMatrixAt(k, tmpM);
+      if (this.barMesh) {
+        if (k === this.riddenCarrier) this.barMesh.setMatrixAt(k, ZERO);
+        else this.barMesh.setMatrixAt(k, tmpM2.copy(tmpM).multiply(BAR_UP_M));
+      }
     }
     this.mesh.instanceMatrix.needsUpdate = true;
+    for (const m of [this.glassMesh, this.labelMesh, this.barMesh]) if (m) m.instanceMatrix.needsUpdate = true;
   }
 
   /** Is (x,z) within r metres of the lift line? Used to keep trees off the lift line. */

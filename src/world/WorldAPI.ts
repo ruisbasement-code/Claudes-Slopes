@@ -86,6 +86,8 @@ export interface WorldAPI {
    * loadLocation() before terrain + trees are built; returned fields replace baked data.
    */
   addLocationDataProvider(fn: (loc: LocationDef) => Partial<Pick<LocationDef, 'runs' | 'lifts' | 'lodges'>> | null | undefined): void;
+  /** Flatten terrain pads (lift stations, plots) before the mesh is built; see Terrain.addPads. */
+  addTerrainPadProvider(fn: (loc: LocationDef) => import('./Terrain').TerrainPad[] | null | undefined): void;
   /** Build full-detail terrain + trees around (x,z) now. Called automatically on player:teleport. */
   warmup(x: number, z: number): void;
   /** Heading (yaw) pointing straight down the fall line at (x,z). */
