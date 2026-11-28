@@ -185,3 +185,31 @@ Runs and lifts: © OpenStreetMap contributors, ODbL.
   `src/ui/screens/CustomizeScreen.ts`. The player module can show a live 3D model in that screen with
   `registerCharacterPreview((container) => dispose)` from `src/ui`.
 - UI-only prefs live in `settings.data.ui`: `units` ('metric' | 'imperial'), `hudVisible`, `showFps`.
+
+## Player module (`src/player`)
+
+| File | What it does |
+|---|---|
+| `customization.ts` | `CharacterConfig`, `CUSTOMIZATION_SCHEMA` (every option with swatches, grouped Rider / Outfit / Head / Gear), `CHARACTER_PRESETS`, `getCharacterConfig()`, `setCharacterConfig(patch)`, `applyPreset(id)`, `randomCharacter()`. Also reads the Customize screen's short keys (`body`, `helmetColor`, `goggleColor`, `gearColor`). |
+| `CharacterModel.ts` | Procedural articulated rider (joint per bone, capsule/sphere meshes): jacket styles, helmet/beanie/hair, goggles, backpack, skis + poles or snowboard, carried gear, lodge props (tray, fork, cup). `createCharacterModel(cfg)` gives a posed preview. |
+| `physics.ts` | `RiderPhysics`: point mass on `terrain.heightAt`; gravity, per-surface friction, altitude-aware drag (tuck lowers it), carving grip vs skid, snowplow / hockey stop, skating, charged jumps, natural take-offs from lips, landings, obstacle cylinders. Walking with slope and powder limits. |
+| `Ragdoll.ts` | Verlet ragdoll (16 particles) that drives the real bones; skis stay on the boots, the board stays strapped. |
+| `Animator.ts` | Procedural poses: athletic stance, inclination + angulation in turns, tuck, snowplow, charge crouch, air tuck, grabs, flips/spins, landing absorb, walk/run cycle with foot IK on terrain, ski carry, sit/eat/stand/tbar for lifts and lodges. Two-bone leg IK keeps boots locked to the bindings. |
+| `CameraRig.ts` | First person at the eyes (head meshes hidden, so looking down shows body and skis; free look springs back while riding) and a damped third-person orbit that drifts behind the travel direction. Speed FOV and impact shake. |
+| `PlayerController.ts` | Engine system `player` (order 150): input, state machine (`ride`/`air`/`walk`/`ragdoll`/`anchored`), tricks + scoring, impacts, safe spots, checkpoints, resets, anchor handling. Only writer of `state.player`. |
+
+Controls: W push/skate (in air: frontflip), S brake (in air: backflip), A/D carve (in air: spin), Shift tuck (in air: grab;
+walking: run), hold Space to charge a jump, release to pop. C camera, F checkpoint, R go to checkpoint, Backspace reset to
+the last safe spot, T skis/board on or off, B switch skis/snowboard (when stopped). Mouse looks, wheel zooms (third person).
+
+Rules the other modules can rely on:
+- Releasing a flip/spin key early finishes or undoes the rotation toward the nearest clean landing, so tricks are forgiving.
+  A landing more than about 57 deg off, sideways at speed, or a drop with > 15.5 m/s impact into the slope goes to ragdoll.
+- `player:impact` fires on obstacle hits, hard landings and falls; `state.player.impact` rises by the strength and decays
+  after 1.4 s. `player:trick` fires only for clean landings (`{ name: '360 Backflip Mute Grab', score }`).
+- Safe spots are recorded every 3 s while grounded, in control, slope < 32 deg, < 80 km/h, not on rock, 2 s after any air or hit.
+  A ragdoll that ends on terrain steeper than 40 deg, or out of bounds, resets to the last safe spot (`player:reset`).
+- `player:teleport` and `checkpoint:teleport` move the rider; R emits `checkpoint:teleport` itself.
+- Camera: untouched in `menu`, `boot`, `loading`; frozen in `paused`/`map`; owned in `playing`, `lift`, `lodge`.
+- Anchor convention (`state.anchor`): for poses `sit` and `eat` the anchor position is the seat point (pelvis rests there);
+  for every other pose it is the floor point under the feet. `window.player` exposes the controller for debugging.

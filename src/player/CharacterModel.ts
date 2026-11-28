@@ -339,8 +339,8 @@ export class CharacterModel {
     // carried pair (on the right shoulder, tips forward-up)
     const pair = new THREE.Group();
     for (const s of [-1, 1]) { const m = new THREE.Mesh(geo, top); m.position.x = s * 0.012; m.rotation.z = Math.PI / 2; pair.add(m); }
-    pair.rotation.set(0.32, 0, 0);
-    pair.position.set(0, 0, 0.18);
+    pair.rotation.set(-0.12, 0, 0);
+    pair.position.set(0, -0.02, 0.12);
     this.carriedSkis.add(pair);
     this.carriedSkis.position.set(0.19, 0.36, 0);
     this.carriedSkis.visible = false;
@@ -419,9 +419,9 @@ export class CharacterModel {
     const mug = new THREE.Mesh(this.track(new THREE.CylinderGeometry(0.035, 0.032, 0.09, 14)), white);
     mug.position.set(0.12, 0.05, 0.05);
     tray.add(mug);
-    tray.position.set(-0.22, -0.06, -0.12);
+    tray.position.set(0, -0.06, -0.4);
     this.props.tray = tray;
-    this.j.rHand.add(tray);
+    this.j.chest.add(tray);
     const fork = new THREE.Group();
     const handle = this.box(0.012, 0.16, 0.006, metal);
     handle.position.y = -0.06;
