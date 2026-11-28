@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 
 /**
- * Snow / rock / ice terrain shading on top of MeshStandardMaterial so it keeps
- * PBR lighting, shadows and fog. Blends by slope, altitude and noise, adds
- * procedural micro normals, groomed corduroy on runs and sun glints.
+ * Stylized "cozy" snow / rock / ice terrain shading on top of
+ * MeshStandardMaterial so it keeps lighting, shadows and fog. Blends by slope
+ * and altitude with only broad, soft variation (no fine grain), tints snow warm
+ * in the sun and soft blue in the shade, and keeps gentle corduroy and glints.
  *
  * Vertex attributes: `aGroom` (0..1 groomed amount), `aForest` (0..1 tree cover).
  */
@@ -82,64 +83,65 @@ vec3 terrainNormal(){
   vec3 n = terrainNormal();
   float slope = 1.0 - n.y;                  // 0 flat .. 1 vertical
   vec2 wp = vWPos.xz;
-  float big = tFbm(wp * 0.004);
-  float mid = tFbm(wp * 0.05);
+  float dist = length(vWPos - cameraPosition);
+  // Only broad, soft variation: no small-scale mottling, so the snow reads as
+  // clean painted shapes instead of a noisy photo texture.
+  float big = tFbm(wp * 0.0025);
+  float soft = tNoise(wp * 0.012);
   // Rock shows on steep faces (snow can't stick past ~45 deg) and below the snow line.
-  float rockSlope = smoothstep(0.14 + big * 0.08, 0.24 + big * 0.08, slope + (mid - 0.5) * 0.1);
+  float rockSlope = smoothstep(0.15 + big * 0.06, 0.22 + big * 0.06, slope + (soft - 0.5) * 0.04);
   float belowSnow = 1.0 - smoothstep(uSnowLine - 150.0, uSnowLine + 150.0, vWPos.y + (big - 0.5) * 300.0);
   tRock = clamp(max(rockSlope, belowSnow * 0.85) * (1.0 - vGroom), 0.0, 1.0);
-  // Wind-scoured blue ice on steep high faces.
-  tIce = smoothstep(0.18, 0.3, slope) * smoothstep(uSnowLine + 1200.0, uSnowLine + 2200.0, vWPos.y) * (1.0 - tRock) * smoothstep(0.35, 0.7, mid);
+  // A hint of glacier blue on steep high faces.
+  tIce = smoothstep(0.18, 0.3, slope) * smoothstep(uSnowLine + 1200.0, uSnowLine + 2200.0, vWPos.y) * (1.0 - tRock) * smoothstep(0.4, 0.6, big);
 
-  vec3 snow = mix(vec3(0.86, 0.9, 0.96), vec3(0.97, 0.975, 0.985), mid);
-  // Wind-packed patches and sastrugi streaks at mid range.
-  float wind = tFbm(vec2(wp.x * 0.02 + wp.y * 0.006, wp.y * 0.05));
-  snow *= 0.93 + 0.07 * smoothstep(0.3, 0.7, wind);
-  // Slight blue in shadowed hollows and a cool tint on old snow.
-  snow *= mix(vec3(0.86, 0.9, 1.0), vec3(1.0), smoothstep(0.2, 0.8, big));
-  // Groomed corduroy lines along the fall line.
+  // Cozy snow: soft cream where the sun hits, gentle lavender-blue in the shade.
+  float sunN = clamp(dot(n, normalize(uSunDir)), 0.0, 1.0);
+  vec3 snowSun = vec3(1.0, 0.99, 0.98);
+  vec3 snowShade = vec3(0.86, 0.91, 1.0);
+  vec3 snow = mix(snowShade, snowSun, smoothstep(0.05, 0.65, sunN));
+  // Very soft, large drifts so big open slopes aren't perfectly flat.
+  snow *= 0.97 + 0.03 * smoothstep(0.2, 0.8, big);
+  // Groomed corduroy, only right under the skis and very gentle.
   vec2 fall = normalize(n.xz + 1e-4);
   float across = dot(wp, vec2(-fall.y, fall.x));
-  float cord = 0.5 + 0.5 * sin(across * 9.0);
-  snow *= 1.0 - vGroom * 0.06 * cord * (1.0 - smoothstep(25.0, 110.0, length(vWPos - cameraPosition)));
-  // Forest floor: dirtier snow with needle litter under trees.
-  snow = mix(snow, snow * vec3(0.82, 0.84, 0.86), vForest * 0.6);
+  float cord = 0.5 + 0.5 * sin(across * 7.0);
+  snow *= 1.0 - vGroom * 0.035 * cord * (1.0 - smoothstep(15.0, 60.0, dist));
+  // Under the trees: a soft cool tint rather than dirty speckles.
+  snow = mix(snow, snow * vec3(0.9, 0.93, 0.97), vForest * 0.5);
 
-  vec3 rockA = vec3(0.16, 0.15, 0.145), rockB = vec3(0.36, 0.34, 0.32);
-  // Fade high-frequency detail with distance to avoid shimmering / blocky aliasing.
-  float dist = length(vWPos - cameraPosition);
-  float near = 1.0 - smoothstep(150.0, 700.0, dist);
-  vec3 rock = mix(rockA, rockB, mix(0.45, tFbm(wp * 0.11 + vWPos.y * 0.02), near) * 0.7 + tFbm(wp * 0.008) * 0.3);
-  rock *= 0.8 + 0.4 * mix(0.5, tNoise(vec2(vWPos.y * 0.12 + tFbm(wp * 0.03) * 6.0, (wp.x + wp.y) * 0.01)), near); // broken strata
-  // Snow lingers on rock ledges.
-  float ledge = mix(smoothstep(0.4, 0.8, tFbm(wp * 0.02)) * 0.6, smoothstep(0.55, 0.75, tNoise(wp * 0.3)), near) * (1.0 - smoothstep(0.3, 0.6, slope));
-  rock = mix(rock, snow, ledge * 0.7);
+  // Rock: warm, smooth two-tone bands (stylized strata) instead of gritty noise.
+  vec3 rockA = vec3(0.30, 0.27, 0.26), rockB = vec3(0.45, 0.41, 0.38);
+  float band = smoothstep(0.3, 0.7, sin(vWPos.y * 0.09 + soft * 3.0) * 0.5 + 0.5);
+  vec3 rock = mix(rockA, rockB, band * 0.6 + big * 0.4);
+  // Snow caps on gentler rock ledges, broad shapes only.
+  float ledge = smoothstep(0.45, 0.7, soft) * (1.0 - smoothstep(0.3, 0.55, slope));
+  rock = mix(rock, snow, ledge * 0.75);
 
-  vec3 ice = vec3(0.62, 0.78, 0.92);
+  vec3 ice = vec3(0.70, 0.84, 0.95);
   vec3 col = mix(snow, rock, tRock);
-  col = mix(col, ice, tIce * 0.7);
+  col = mix(col, ice, tIce * 0.5);
   diffuseColor.rgb *= col;
   tSparkle = (1.0 - tRock) * (1.0 - vForest);
 }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(0.72, 0.95, tRock);
-roughnessFactor = mix(roughnessFactor, 0.25, tIce);
-roughnessFactor = mix(roughnessFactor, 0.55, vGroom * 0.5);`)
+roughnessFactor = mix(0.85, 0.95, tRock);
+roughnessFactor = mix(roughnessFactor, 0.45, tIce);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 normal = normalize((viewMatrix * vec4(terrainNormal(), 0.0)).xyz);
 {
-  // Procedural micro normal (wind ripples on snow, rough rock).
-  // On steep faces project along the slope so the pattern doesn't streak.
+  // Gentle, low-frequency undulation only (soft drifts on snow, chunky facets on
+  // rock). The old high-frequency micro normal made the snow look grainy.
   vec3 wn = normalize(vWNormal);
   vec2 wp = mix(vWPos.xz, vec2(dot(vWPos.xz, normalize(vec2(-wn.z, wn.x) + 1e-4)), vWPos.y), smoothstep(0.3, 0.6, 1.0 - wn.y));
   float camDist = length(vWPos - cameraPosition);
-  float fade = (1.0 - smoothstep(60.0, 400.0, camDist)) * uDetail;
-  float e = 0.35;
-  float s = mix(0.6, 1.6, tRock);
-  float h0 = tFbm(wp * s);
-  float hx = tFbm((wp + vec2(e, 0.0)) * s);
-  float hz = tFbm((wp + vec2(0.0, e)) * s);
-  vec3 dn = vec3(h0 - hx, 0.0, h0 - hz) * mix(0.2, 1.4, tRock) * fade;
+  float fade = (1.0 - smoothstep(40.0, 250.0, camDist)) * uDetail;
+  float e = 0.8;
+  float s = mix(0.12, 0.35, tRock);
+  float h0 = tNoise(wp * s);
+  float hx = tNoise((wp + vec2(e, 0.0)) * s);
+  float hz = tNoise((wp + vec2(0.0, e)) * s);
+  vec3 dn = vec3(h0 - hx, 0.0, h0 - hz) * mix(0.25, 0.9, tRock) * fade;
   vec3 dnView = (viewMatrix * vec4(dn, 0.0)).xyz;
   normal = normalize(normal + dnView);
 }`)
@@ -158,6 +160,6 @@ normal = normalize((viewMatrix * vec4(terrainNormal(), 0.0)).xyz);
   totalEmissiveRadiance += vec3(1.0, 0.97, 0.9) * g * sunFacing * 2.5;
 }`);
   };
-  material.customProgramCacheKey = () => 'terrain-v2';
+  material.customProgramCacheKey = () => 'terrain-v3-cozy';
   return { material, uniforms };
 }

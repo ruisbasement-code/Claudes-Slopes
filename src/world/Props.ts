@@ -35,12 +35,13 @@ function makeFir(detail: boolean): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const trunk = new THREE.CylinderGeometry(0.018, 0.03, 0.25, detail ? 6 : 4).translate(0, 0.12, 0);
   parts.push(colorize(trunk.toNonIndexed(), () => [0.23, 0.16, 0.11]));
-  const tiers = detail ? 8 : 2;
+  // Fewer, chunkier tiers read as a cute storybook pine.
+  const tiers = detail ? 5 : 2;
   const rand = mulberry32(7);
   for (let i = 0; i < tiers; i++) {
     const t = i / tiers;
     const r = 0.32 - t * 0.27;
-    const h = detail ? 0.22 : 0.6;
+    const h = detail ? 0.3 : 0.6;
     const y = 0.14 + t * (detail ? 0.8 : 0.4) + h / 2;
     const segs = detail ? 14 : 6;
     let cone: THREE.BufferGeometry = new THREE.ConeGeometry(r, h, segs, detail ? 2 : 1, true).translate(0, y, 0);
@@ -52,7 +53,7 @@ function makeFir(detail: boolean): THREE.BufferGeometry {
         const rr = Math.hypot(px, pz);
         if (rr < 1e-4) continue;
         const a = Math.atan2(pz, px);
-        const tip = 1 + 0.18 * Math.max(0, Math.cos(a * (segs / 2) + i));
+        const tip = 1 + 0.12 * Math.max(0, Math.cos(a * (segs / 2) + i));
         const f = rr / r;
         p.setXYZ(k, px * tip * (1 + (rand() - 0.5) * 0.08), py - f * f * 0.05 + (rand() - 0.5) * 0.02, pz * tip * (1 + (rand() - 0.5) * 0.08));
       }
@@ -61,11 +62,11 @@ function makeFir(detail: boolean): THREE.BufferGeometry {
     cone.computeVertexNormals();
     cone = cone.toNonIndexed();
     parts.push(colorize(cone, (x, yy, z, ny) => {
-      // Snow sits on the upper surface of each tier.
+      // Dusty teal needles with a clean, soft-edged cap of snow on each tier.
       const local = (yy - (y - h / 2)) / h;
-      const snow = THREE.MathUtils.smoothstep(local, 0.35, 0.85) * 0.55 + (ny > 0.6 ? 0.3 : 0);
-      const g0: [number, number, number] = [0.05, 0.11 + 0.03 * Math.sin(x * 40 + z * 30), 0.06];
-      return [g0[0] + (0.9 - g0[0]) * snow, g0[1] + (0.93 - g0[1]) * snow, g0[2] + (0.97 - g0[2]) * snow];
+      const snow = Math.min(1, THREE.MathUtils.smoothstep(local, 0.45, 0.62) * 0.8 + (ny > 0.65 ? 0.2 : 0));
+      const g0: [number, number, number] = [0.06, 0.15 + 0.01 * Math.sin(x * 40 + z * 30), 0.19];
+      return [g0[0] + (0.86 - g0[0]) * snow, g0[1] + (0.91 - g0[1]) * snow, g0[2] + (1.0 - g0[2]) * snow];
     }));
   }
   return mergeGeometries(parts.map((p) => { p.deleteAttribute('uv'); return p; }))!;

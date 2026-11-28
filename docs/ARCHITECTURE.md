@@ -6,7 +6,7 @@ Web free-roam ski and snowboard game. Vite + TypeScript + Three.js. No backend.
 
 ```
 npm install
-npm run dev        # http://localhost:5173  (?loc=everest picks a location, ?fly forces the fly cam)
+npm run dev        # http://localhost:5173  (?loc=whistler picks a location, ?fly forces the fly cam)
 npm run build      # type check + production build into dist/
 ```
 
@@ -90,7 +90,7 @@ emits `lift:exit` / `lodge:exit`).
 
 ### Resort (`src/resort`)
 
-- Curated real-world data in `src/resort/data` (Whistler Blackcomb, Stevens Pass: lifts with seats/speed/colour,
+- Curated real-world data in `src/resort/data` (Whistler Blackcomb: lifts with seats/speed/colour,
   named runs with real ratings, lodges with menus). Handed to the world through `addLocationDataProvider`, so
   runs shade the terrain and trees stay off lift lines.
 - `LiftLine` builds terminals, towers (placed greedily along the real terrain profile), haul rope and instanced
@@ -165,7 +165,7 @@ On a named run the run's real rating wins.
 
 ### Locations
 
-`whistler`, `stevens` (resorts with real OSM runs and lifts), `everest`, `chamonix`, `zermatt`, `niseko`.
+`whistler` only for now (real OSM runs and lifts). Stevens Pass, Everest, Chamonix, Zermatt and Niseko were removed to focus on Whistler; restore them from git history.
 Each has named spawns (`spawns[]`, with `fastTravel: true`) for the fast-travel map.
 `location.lifts[]` (`LiftDef`: id, name, type, path of world X/Z from bottom to top) and `location.lodges[]` are
 filled from OpenStreetMap at load time; the resort module turns them into ridable lifts.
