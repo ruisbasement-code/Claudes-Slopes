@@ -190,8 +190,42 @@ export class World implements WorldAPI {
 
   spawnPosition(spawnId?: string) {
     const s = this.location.spawns.find((p) => p.id === spawnId) ?? this.location.spawns[0];
-    const x = s?.x ?? 0, z = s?.z ?? 0;
+    const { x, z } = this.safeSpot(s?.x ?? 0, s?.z ?? 0);
     return { x, y: this.terrain.heightAt(x, z), z, heading: s?.heading ?? this.downhillHeading(x, z) };
+  }
+
+  /**
+   * Nearest spot to (x, z) where a rider can safely appear: on a groomed run or
+   * gentle snow, not on a cliff, and clear of trees, rocks, buildings and pylons.
+   * Searches outwards in rings up to `maxRadius` m; falls back to the gentlest
+   * spot seen.
+   */
+  safeSpot(x: number, z: number, maxRadius = 220): { x: number; z: number } {
+    const t = this.terrain;
+    if (!t) return { x, z };
+    const near: Obstacle[] = [];
+    let best = { x, z }, bestScore = Infinity;
+    for (let r = 0; r <= maxRadius; r += r < 20 ? 4 : 8) {
+      const n = r === 0 ? 1 : Math.max(8, Math.round((2 * Math.PI * r) / 8));
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r;
+        if (!t.inBounds(px, pz, 30)) continue;
+        // Use the steepest of a few nearby samples so we don't land on a lip.
+        let slope = t.slopeAt(px, pz);
+        for (const [ox, oz] of [[6, 0], [-6, 0], [0, 6], [0, -6]]) slope = Math.max(slope, t.slopeAt(px + ox, pz + oz));
+        const groomed = t.groomFactor(px, pz);
+        const limit = groomed > 0.35 ? 26 : 17;
+        let blocked = false;
+        for (const o of this.obstacles.nearby(px, pz, 8, near)) {
+          if (Math.hypot(o.x - px, o.z - pz) < o.radius + 3) { blocked = true; break; }
+        }
+        if (!blocked && slope <= limit) return { x: px, z: pz };
+        const score = slope + (blocked ? 100 : 0) + r * 0.05;
+        if (score < bestScore) { bestScore = score; best = { x: px, z: pz }; }
+      }
+    }
+    return best;
   }
 
   /** Heading (yaw) pointing down the fall line. */

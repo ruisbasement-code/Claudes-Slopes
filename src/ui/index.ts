@@ -255,6 +255,10 @@ class UIController {
     const { bus, world } = this.ctx;
     await this.fadeTo(true, label);
     await this.closeAll(true);
+    // Never drop the rider onto a cliff, into trees or inside a lift station.
+    const safe = world.safeSpot(x, z);
+    if (Math.hypot(safe.x - x, safe.z - z) > 1) heading = world.downhillHeading(safe.x, safe.z);
+    ({ x, z } = safe);
     bus.emit('player:teleport', { x, y: world.terrain.heightAt(x, z), z, heading });
     this.baseMode = 'playing';
     this.ctx.state.setMode('playing');

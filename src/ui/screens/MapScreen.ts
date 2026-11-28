@@ -94,7 +94,7 @@ export class MapScreen {
           rideMin ? h('div', null, h('b', null, rideMin + ' min'), 'Ride') : h('div', null, h('b', null, Math.round(f.topY) + ' m'), 'Top')),
         h('div.cs-actions', { style: { justifyContent: 'flex-start', marginTop: '12px' } },
           sel.kind === 'run'
-            ? h('button.cs-btn.is-primary', { type: 'button', onclick: () => this.act.toPoint(tx, tz, world.downhillHeading(tx, tz), name) }, 'Drop in at the top')
+            ? h('button.cs-btn.is-primary', { type: 'button', onclick: () => { const d = dropIn(sel.run.path, tx, tz); this.act.toPoint(d.x, d.z, d.heading, name); } }, 'Drop in at the top')
             : h('button.cs-btn.is-primary', { type: 'button', onclick: () => this.act.toPoint(bx + (bx - tx) * 0.02, bz + (bz - tz) * 0.02, Math.atan2(-(tx - bx), -(tz - bz)), name) }, 'Go to the lift'),
           h('button.cs-btn', { type: 'button', onclick: () => tmap.setSelected(sel, true) }, 'Show'))));
     };
@@ -203,4 +203,26 @@ function kindLabel(k?: string) {
 
 function liftLabel(l: LiftDef) {
   return ({ gondola: 'Gondola', tram: 'Tram', chair: 'Chairlift', tbar: 'T-bar' } as Record<string, string>)[l.type] ?? 'Lift';
+}
+
+/**
+ * Where "Drop in at the top" puts you: ~35 m down the run from its top end (clear of
+ * the lift station that usually sits there), facing along the run.
+ */
+function dropIn(path: Array<[number, number]>, tx: number, tz: number): { x: number; z: number; heading: number } {
+  if (path.length < 2) return { x: tx, z: tz, heading: 0 };
+  const p = Math.hypot(path[0][0] - tx, path[0][1] - tz) <= Math.hypot(path[path.length - 1][0] - tx, path[path.length - 1][1] - tz) ? path : path.slice().reverse();
+  let left = 35;
+  for (let i = 1; i < p.length; i++) {
+    const [ax, az] = p[i - 1], [bx, bz] = p[i];
+    const L = Math.hypot(bx - ax, bz - az);
+    if (L <= 0) continue;
+    const dx = (bx - ax) / L, dz = (bz - az) / L;
+    if (left <= L || i === p.length - 1) {
+      const k = Math.min(left, L);
+      return { x: ax + dx * k, z: az + dz * k, heading: Math.atan2(-dx, -dz) };
+    }
+    left -= L;
+  }
+  return { x: tx, z: tz, heading: 0 };
 }
