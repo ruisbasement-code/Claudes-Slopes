@@ -22,7 +22,7 @@ const WEATHER: Record<string, Weather> = {
   everest:  { turbidity: 1.2, rayleigh: 0.6, mie: 0.002, fog: 0x9fb8dc, fogNear: 3000, fogFar: 40000, snow: 0.12, wind: [9, 2], sun: 1.2, timeOfDay: 10.5 },
   chamonix: { turbidity: 2, rayleigh: 1.1, mie: 0.004, fog: 0xa8bfdc, fogNear: 1500, fogFar: 26000, snow: 0, wind: [1, 0], sun: 1.05, timeOfDay: 12.5 },
   zermatt:  { turbidity: 1.8, rayleigh: 1.0, mie: 0.004, fog: 0xa8c0de, fogNear: 1500, fogFar: 26000, snow: 0.05, wind: [2, 0.5], sun: 1.1, timeOfDay: 13 },
-  niseko:   { turbidity: 8, rayleigh: 2.5, mie: 0.012, fog: 0xc0c7d1, fogNear: 150, fogFar: 4500, snow: 1, wind: [1.5, 0.3], sun: 0.55, timeOfDay: 13.5 },
+  niseko:   { turbidity: 4, rayleigh: 2.0, mie: 0.006, fog: 0xaab6c6, fogNear: 300, fogFar: 7000, snow: 0.85, wind: [1.5, 0.3], sun: 0.55, timeOfDay: 13.5 },
 };
 
 /** Sky, sun, ambient light, fog, environment reflections and falling snow. */
@@ -90,7 +90,7 @@ export class Environment {
           vec2 c = gl_PointCoord - 0.5;
           float a = smoothstep(0.5, 0.15, length(c)) * vA * 0.85;
           if (a < 0.01) discard;
-          gl_FragColor = vec4(vec3(1.0), a);
+          gl_FragColor = vec4(vec3(2.8), a); // HDR: survives exposure/tone mapping as white
         }`,
     });
     this.snow = new THREE.Points(g, this.snowMat);

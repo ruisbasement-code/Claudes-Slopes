@@ -19,6 +19,7 @@ export type LocationDataProvider = (loc: LocationDef) => Partial<Pick<LocationDe
 /** Baked sidecar written by tools/fetch-terrain.mjs. */
 interface BakedMeta {
   id: string; res: number; size: number; minH: number; maxH: number;
+  far?: { res: number; size: number; minH: number; maxH: number };
   runs?: Array<{ id: string; name: string; difficulty: RunDef['difficulty']; ll: Array<[number, number]>; width?: number; groomed?: boolean }>;
   lifts?: Array<{ id: string; name: string; type: LiftDef['type']; ll: Array<[number, number]> }>;
   lodges?: Array<{ id: string; name: string; lat: number; lon: number }>;
@@ -52,6 +53,8 @@ class ObstacleGrid implements ObstacleQuery {
 
 export class World implements WorldAPI {
   terrain!: Terrain;
+  /** Low-res real surroundings (5x the area) for the horizon; null if not baked. */
+  far: { res: number; size: number; data: Float32Array } | null = null;
   location!: LocationDef;
   readonly locations = LOCATIONS;
   readonly obstacles = new ObstacleGrid();
@@ -111,6 +114,18 @@ export class World implements WorldAPI {
         for (let i = 0; i < u16.length; i++) data[i] = meta!.minH + (u16[i] / 65535) * span;
       }
     } catch (e) { console.warn('[world] baked terrain missing, using procedural', e); }
+    this.far = null;
+    if (meta?.far) {
+      try {
+        const fr = await fetch(`${base}terrain/${id}.far.bin`);
+        if (fr.ok) {
+          const u = new Uint16Array(await fr.arrayBuffer());
+          const f = meta.far, fd = new Float32Array(u.length), span = f.maxH - f.minH;
+          for (let i = 0; i < u.length; i++) fd[i] = f.minH + (u[i] / 65535) * span;
+          this.far = { res: f.res, size: f.size, data: fd };
+        }
+      } catch { /* optional */ }
+    }
     prog(0.35);
     if (!data) data = proceduralHeights(loc, res);
 

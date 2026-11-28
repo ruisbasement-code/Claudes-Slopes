@@ -57,6 +57,12 @@ export class Terrain implements TerrainQuery {
       const m = (1 - 0.8 * groom) * this.detail;
       // Smallest feature ~25 m so the 2 m LOD-0 mesh reproduces it within ~2 cm.
       h += (fbm(x * 0.012, z * 0.012, 2, 7) * 2.2 + noise2(x * 0.04, z * 0.04, 3) * 0.4) * m;
+      // Crags: on steep ground, ridged noise sharpens the smooth DEM into rock ribs and gullies.
+      const s = this.coarseSlope(x, z);
+      if (s > 0.45) {
+        const k = Math.min(1, (s - 0.45) / 0.5) * (1 - groom);
+        h += (ridged(x * 0.022, z * 0.022, 2, 5) - 0.5) * 9 * k;
+      }
     }
     return h;
   }
@@ -71,6 +77,20 @@ export class Terrain implements TerrainQuery {
   slopeAt(x: number, z: number): number {
     const n = this.normalAt(x, z, _n);
     return THREE.MathUtils.radToDeg(Math.acos(Math.min(1, n.y)));
+  }
+
+  /** Gradient magnitude (rise/run) of the raw grid, bilinearly interpolated from node gradients (continuous). */
+  private coarseSlope(x: number, z: number): number {
+    const r = this.res, c = this.cell;
+    const gx = Math.min(Math.max((x + this.half) / c, 1), r - 3), gz = Math.min(Math.max((z + this.half) / c, 1), r - 3);
+    const ix = gx | 0, iz = gz | 0, fx = gx - ix, fz = gz - iz, d = this.data;
+    const node = (i: number, j: number) => {
+      const k = j * r + i;
+      const sx = d[k + 1] - d[k - 1], sz = d[k + r] - d[k - r];
+      return Math.sqrt(sx * sx + sz * sz) / (2 * c);
+    };
+    const a = node(ix, iz), b = node(ix + 1, iz), cc = node(ix, iz + 1), e = node(ix + 1, iz + 1);
+    return a + (b - a) * fx + (cc - a) * fz + (a - b - cc + e) * fx * fz;
   }
 
   /** Slope of the underlying mountain over ~16 m, ignoring small bumps. */
